@@ -110,7 +110,12 @@ p { margin: 0 0 1em; }
 /* the fresh line: before | after split, divided by the logo's swoosh */
 .split { position: relative; aspect-ratio: 4 / 5; border-radius: var(--r-lg); overflow: hidden; background: var(--rinse); }
 .split img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.split .split-after { clip-path: var(--split-clip); }
+.split { touch-action: pan-y; cursor: ew-resize; -webkit-user-select: none; user-select: none; }
+.split .split-after { -webkit-clip-path: var(--split-clip); clip-path: var(--split-clip); }
+.split-handle { position: absolute; top: 50%; left: 51.6%; width: 48px; height: 48px; margin: -24px 0 0 -24px; border-radius: 50%;
+  background: #fff; border: 3px solid var(--leaf); color: var(--navy); display: grid; place-items: center; box-shadow: 0 3px 10px rgba(8,35,74,.28); pointer-events: none; }
+.split-handle svg { width: 24px; height: 24px; position: static; }
+.split:focus-within .split-handle { outline: 3px solid var(--navy); outline-offset: 2px; }
 .split svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
 .split .swoosh { fill: none; stroke: var(--leaf); stroke-width: 1.15; stroke-linecap: round; }
 .split .swoosh-shadow { fill: none; stroke: #fff; stroke-width: 2.3; stroke-linecap: round; opacity: .9; }

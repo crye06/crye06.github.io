@@ -24,7 +24,31 @@
     });
   });
 
-  // draw the hero "fresh line" once on load
-  var split = document.querySelector('.split[data-animate]');
-  if (split) split.classList.add('is-animated');
+  // before/after slider: drag the curved line (or use arrow keys on the hidden range input)
+  var P = [[54, 0], [38, 38], [66, 64], [47, 100]];
+  function bez(t, i) { var u = 1 - t; return u*u*u*P[0][i] + 3*u*u*t*P[1][i] + 3*u*t*t*P[2][i] + t*t*t*P[3][i]; }
+  document.querySelectorAll('[data-split]').forEach(function (box) {
+    var after = box.querySelector('.split-after');
+    var g = box.querySelector('.swoosh-g');
+    var handle = box.querySelector('.split-handle');
+    var range = box.querySelector('.split-range');
+    var mid = bez(0.5, 0);
+    function set(pct) {
+      pct = Math.max(2, Math.min(98, pct));
+      var o = pct - mid, pts = [];
+      for (var k = 0; k <= 30; k++) { var t = k / 30; pts.push((bez(t, 0) + o).toFixed(2) + '% ' + bez(t, 1).toFixed(2) + '%'); }
+      var clip = 'polygon(' + pts.join(',') + ',100% 100%,100% 0%)';
+      after.style.webkitClipPath = clip; after.style.clipPath = clip;
+      if (g) g.setAttribute('transform', 'translate(' + (o * 0.8).toFixed(2) + ',0)');
+      if (handle) handle.style.left = pct + '%';
+      if (range) range.value = Math.round(pct);
+    }
+    function fromEvent(e) { var r = box.getBoundingClientRect(); set((e.clientX - r.left) / r.width * 100); }
+    var dragging = false;
+    box.addEventListener('pointerdown', function (e) { dragging = true; box.setPointerCapture && box.setPointerCapture(e.pointerId); fromEvent(e); });
+    box.addEventListener('pointermove', function (e) { if (dragging) fromEvent(e); });
+    ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(function (n) { box.addEventListener(n, function () { dragging = false; }); });
+    if (range) range.addEventListener('input', function () { set(+range.value); });
+    set(mid);
+  });
 })();
