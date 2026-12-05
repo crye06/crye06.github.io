@@ -1,0 +1,13 @@
+{
+  "name": "Freshline CRM",
+  "short_name": "Freshline",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#EEF4EA",
+  "theme_color": "#08234A",
+  "icons": [
+    { "src": "/assets/img/freshline-icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/apple-touch-icon.png", "sizes": "180x180", "type": "image/png" }
+  ]
+}
