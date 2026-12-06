@@ -386,3 +386,12 @@ dialog#sheet::backdrop { background: rgba(8, 35, 74, .45); }
 .tx-to { margin: 2px 0 8px; }
 .suggest { margin-top: 14px; background: var(--rinse); border-radius: var(--r-sm); padding: 10px 12px; }
 .card-panel b { font-family: var(--head); }
+
+/* send sheet and card check */
+.send-sec { border-top: 1px solid var(--line); padding-top: 14px; margin-top: 14px; }
+.send-sec:first-of-type { border-top: 0; padding-top: 0; margin-top: 0; }
+.send-sec h3 { font-size: 1rem; font-weight: 800; margin-bottom: 10px; }
+.send-sec h3 .muted { font-family: var(--body); font-weight: 400; font-size: .85rem; }
+.send-sec .field + .field { margin-top: 10px; }
+.send-sec .btn { margin-top: 10px; }
+.block-card { margin-top: 14px; background: var(--amber-bg); color: #5C3A00; border-radius: var(--r-sm); padding: 12px 14px; }

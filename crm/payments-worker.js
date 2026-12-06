@@ -10,6 +10,7 @@
 //   FIREBASE_PROJECT_ID  (type: Text)    your Firebase project ID, like freshline-crm
 //   ALLOWED_EMAILS       (type: Text)    ryecaydin00@gmail.com,freshlinecleaningco@gmail.com
 // Optional:
+//   LINK_SECRET          (type: Secret)  any long random text; signs card links (defaults to the Stripe key)
 //   SITE_URL             (type: Text)    https://www.freshlinecleaningco.com
 //   ALLOWED_ORIGINS      (type: Text)    https://www.freshlinecleaningco.com,https://freshlinecleaningco.com
 
@@ -33,7 +34,11 @@ export default {
     const reply = (obj, status = 200) => new Response(JSON.stringify(obj), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
 
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
-    if (request.method === 'GET') return reply({ ok: true, service: 'freshline-payments' });
+    if (request.method === 'GET') {
+      const m = /^\/save-card\/([A-Za-z0-9_.-]+)$/.exec(new URL(request.url).pathname);
+      if (m) return saveCardRedirect(m[1], env);
+      return reply({ ok: true, service: 'freshline-payments' });
+    }
     if (request.method !== 'POST') return reply({ error: 'Method not allowed' }, 405);
     if (!env.STRIPE_SECRET_KEY || !env.FIREBASE_PROJECT_ID) {
       return reply({ error: 'The payments helper is missing STRIPE_SECRET_KEY or FIREBASE_PROJECT_ID in its Cloudflare settings.' }, 500);
@@ -70,6 +75,12 @@ export default {
             setup_intent_data: { metadata: { clientId: str(body.clientId) } }
           });
           return reply({ ok: true, customerId, url: session.url, sessionId: session.id, expiresAt: session.expires_at });
+        }
+        case '/card-link': {
+          // a card link that never expires: it makes a fresh Stripe page each time it's opened
+          const customerId = await ensureCustomer(env, body);
+          const token = `${customerId}.${await sign(env, customerId)}`;
+          return reply({ ok: true, customerId, url: `${new URL(request.url).origin}/save-card/${token}` });
         }
         case '/card': {
           if (!body.customerId) return reply({ error: 'No Stripe customer for this client yet.' }, 400);
@@ -133,6 +144,51 @@ export default {
 
 const str = (v) => (v === undefined || v === null ? '' : String(v));
 
+/* ---------- card links that never expire ---------- */
+function b64url(bytes) {
+  let bin = '';
+  new Uint8Array(bytes).forEach((b) => { bin += String.fromCharCode(b); });
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+async function sign(env, customerId) {
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(String(env.LINK_SECRET || env.STRIPE_SECRET_KEY)), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const mac = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`save-card:${customerId}`));
+  return b64url(mac).slice(0, 32);
+}
+function sameText(a, b) {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+function page(title, text, status = 400) {
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>${title}</title>
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;box-sizing:border-box;background:#EEF4EA;color:#08234A;font:17px/1.5 Arial,sans-serif}main{max-width:420px;background:#fff;border:1px solid #DCE5D6;border-radius:18px;padding:28px;text-align:center}h1{font-size:1.35rem;margin:0 0 8px}p{color:#46566B;margin:0}a{color:#3E6A1E;font-weight:bold}</style></head>
+<body><main><h1>${title}</h1><p>${text}</p></main></body></html>`;
+  return new Response(html, { status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
+}
+async function saveCardRedirect(token, env) {
+  const help = 'Please call or text Freshline Cleaning Co. at <a href="tel:+16155107493">(615) 510-7493</a> for a new link.';
+  const dot = token.lastIndexOf('.');
+  const customerId = dot > 0 ? token.slice(0, dot) : '';
+  const sig = dot > 0 ? token.slice(dot + 1) : '';
+  if (!/^cus_[A-Za-z0-9]+$/.test(customerId) || !env.STRIPE_SECRET_KEY) return page('This link isn’t working', help);
+  if (!sameText(sig, await sign(env, customerId))) return page('This link isn’t working', help);
+  const site = String(env.SITE_URL || 'https://www.freshlinecleaningco.com').replace(/\/+$/, '');
+  try {
+    const session = await stripe(env, 'POST', '/checkout/sessions', {
+      mode: 'setup',
+      customer: customerId,
+      payment_method_types: ['card'],
+      success_url: `${site}/crm/done.html?s=card`,
+      cancel_url: `${site}/crm/done.html?s=cancel`
+    });
+    return new Response(null, { status: 303, headers: { Location: session.url, 'Cache-Control': 'no-store' } });
+  } catch (err) {
+    return page('Something went wrong', `We couldn’t open the secure card page. ${help}`, 502);
+  }
+}
+
 async function ensureCustomer(env, body) {
   if (body.customerId) {
     try {
@@ -146,7 +202,7 @@ async function ensureCustomer(env, body) {
     name: str(body.name).slice(0, 200) || undefined,
     email: /@/.test(str(body.email)) ? str(body.email) : undefined,
     phone: str(body.phone) || undefined,
-    metadata: { clientId: str(body.clientId), source: 'Freshline CRM' }
+    metadata: { clientId: str(body.clientId), leadId: str(body.leadId), source: 'Freshline CRM' }
   });
   return c.id;
 }
@@ -158,7 +214,8 @@ async function defaultCard(env, customerId) {
   const cards = list.data || [];
   if (!cards.length) return null;
   const defId = cust.invoice_settings && cust.invoice_settings.default_payment_method;
-  let pm = cards.find((c) => c.id === defId) || cards[0];
+  // Stripe lists newest first: the card the customer saved most recently becomes the one we charge
+  const pm = cards[0];
   if (pm.id !== defId) {
     await stripe(env, 'POST', `/customers/${encodeURIComponent(customerId)}`, { invoice_settings: { default_payment_method: pm.id } });
   }

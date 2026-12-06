@@ -7,7 +7,7 @@ const DEMO_KEY = 'freshline-crm-demo-v1';
 const COLS = ['clients', 'leads', 'jobs', 'cleaners', 'expenses'];
 
 const JOB_STATUS = ['Scheduled', 'Confirmed', 'Completed', 'Late cancel', 'Cancelled'];
-const LEAD_STATUS = ['New', 'Contacted', 'Quoted', 'Follow up', 'Booked', 'Lost'];
+const LEAD_STATUS = ['New', 'Contacted', 'Quoted', 'Follow up', 'Card saved', 'Booked', 'Lost'];
 const CLIENT_STATUS = ['Active', 'Paused', 'Past'];
 const REVIEW = ['Not asked', 'Asked', 'Left review'];
 const PAID = ['Unpaid', 'Paid', 'Refunded'];
@@ -16,7 +16,7 @@ const CLEANER_STATUS = ['Active', 'Training', 'Inactive'];
 const DEFAULTS = {
   business: { name: 'Freshline Cleaning Co.', phone: '(615) 510-7493', email: 'freshlinecleaningco@gmail.com', website: 'freshlinecleaningco.com', area: 'Nashville and Middle Tennessee' },
   lateFee: 50, cardPct: 0.029, cardFixed: 0.30, defaultPayPct: 0.5, monthlyGoal: 10000, reviewLink: '',
-  textApp: 'googlevoice', stripeUrl: '',
+  textApp: 'googlevoice', stripeUrl: '', requireCard: true,
   // Prices from freshlinecleaningco.com/pricing (December 2026)
   pricingVersion: 2,
   pricing: {
@@ -206,6 +206,7 @@ function clientStats(c) {
 function leadAction(l) {
   const t = today();
   if (l.status === 'Booked' || l.status === 'Lost') return null;
+  if (l.card || l.status === 'Card saved') return { tone: 'leaf', text: 'Ready to schedule' };
   if (!l.status || l.status === 'New') return { tone: 'red', text: 'Reply now' };
   if (!l.followUp) return { tone: 'amber', text: 'Set a follow-up' };
   if (l.followUp < t) return { tone: 'red', text: 'Follow-up overdue' };
@@ -323,7 +324,8 @@ function seedDemo() {
   put('jobs', { clientId: kara, date: t, time: '14:00', service: STD, cleanerId: ashley, hours: 3, status: 'Scheduled', price: 185, paid: 'Unpaid' });
   put('jobs', { clientId: kara, date: d(7), time: '13:00', service: STD, hours: 3, status: 'Scheduled', price: 185, paid: 'Unpaid' });
   put('jobs', { clientId: tom, date: d(1), time: '09:30', service: STD, cleanerId: maria, hours: 3, status: 'Scheduled', price: 185, paid: 'Unpaid' });
-  put('leads', { name: 'Brianna Hayes', dateIn: d(-1), phone: '(615) 555-0177', city: 'Nolensville', source: 'Facebook Ads', service: STD, beds: 3, baths: 2, quote: 160, status: 'Quoted', followUp: t, notes: 'Wants every 2 weeks. Asked about pets.' });
+  put('leads', { name: 'Brianna Hayes', dateIn: d(-1), phone: '(615) 555-0177', city: 'Nolensville', source: 'Facebook Ads', service: STD, frequency: 'Every 2 weeks', beds: 3, baths: 2, quote: 160, status: 'Quoted', followUp: t, notes: 'Wants every 2 weeks. Asked about pets.' });
+  put('leads', { name: 'Olivia Grant', dateIn: d(-2), phone: '(615) 555-0145', email: 'olivia@example.com', city: 'Brentwood', source: 'Google (organic)', service: STD, frequency: 'Every 2 weeks', beds: 3, baths: 2, quote: 160, quoteNote: 'First visit (deep clean): $320', status: 'Card saved', stripeCustomerId: 'cus_demo_olivia', card: { brand: 'visa', last4: '1881', expMonth: 6, expYear: 2029 }, quoteSentAt: Date.now() });
   put('leads', { name: 'Marcus Webb', dateIn: t, phone: '(615) 555-0193', city: 'Smyrna', source: 'Thumbtack', service: DEEP, beds: 4, baths: 2, status: 'New' });
   put('leads', { name: 'Lauren Price', dateIn: d(-6), phone: '(615) 555-0151', city: 'Spring Hill', source: 'Facebook Groups', service: DEEP, beds: 3, baths: 2.5, quote: 340, status: 'Lost', notes: 'Went with a cheaper option' });
   put('leads', { name: 'Jessica Miller', dateIn: d(-12), phone: '(615) 555-0110', city: 'Franklin', source: 'Facebook Ads', service: STD, beds: 3, baths: 2, quote: 160, status: 'Booked', clientId: jess });
@@ -478,6 +480,7 @@ function render() {
   app.dataset.route = location.hash;
   window.scrollTo(0, scrollY);
   if (v.after) v.after();
+  if (r === 'today' || r === 'leads') autoCheckLeadCards();
   void tab;
 }
 window.addEventListener('hashchange', () => { closeSheet(); render(); });
@@ -488,7 +491,7 @@ function statusPill(j) {
   return `<span class="pill ${map[j.status] || ''}">${esc(j.status || 'Scheduled')}</span>`;
 }
 function leadPill(l) {
-  const map = { New: 'red', Contacted: 'navy', Quoted: 'navy', 'Follow up': 'amber', Booked: 'leaf', Lost: 'gone' };
+  const map = { New: 'red', Contacted: 'navy', Quoted: 'navy', 'Follow up': 'amber', 'Card saved': 'leaf', Booked: 'leaf', Lost: 'gone' };
   return `<span class="pill ${map[l.status] || 'red'}">${esc(l.status || 'New')}</span>`;
 }
 function actBtn(label, ic, href, cls = 'btn-quiet') {
@@ -614,6 +617,11 @@ async function demoPay(path, body) {
     const known = state.clients.find((c) => c.stripeCustomerId === body.customerId && c.card);
     return { ok: true, card: demoCards[body.customerId] || (known ? known.card : null) };
   }
+  if (path === '/card-link') {
+    const customerId = body.customerId || `cus_demo_${String(body.clientId || body.leadId || now).slice(0, 8)}`;
+    demoCards[customerId] = { id: 'pm_demo', brand: 'visa', last4: '4242', expMonth: 12, expYear: 2030 };
+    return { ok: true, customerId, url: `https://freshline-payments.demo.workers.dev/save-card/${customerId}.demo` };
+  }
   if (path === '/charge') return { ok: true, status: 'succeeded', id: `pi_demo${now}`, amountCents: body.amountCents };
   if (path === '/session') return { ok: true, status: 'complete', paymentStatus: 'paid', paymentIntent: `pi_demo${now}` };
   throw new Error('Unknown request');
@@ -632,12 +640,16 @@ async function sendCardLink(clientId) {
   if (!payments.on()) { toast('Connect Stripe in Settings first'); return; }
   toast('Making a secure card link…');
   try {
-    const r = await payments.call('/setup-link', { clientId: c.id, name: c.name, email: c.email || '', phone: toE164(c.phone), customerId: c.stripeCustomerId || '' });
+    const r = await payments.call('/card-link', { clientId: c.id, name: c.name, email: c.email || '', phone: toE164(c.phone), customerId: c.stripeCustomerId || '' });
     if (r.customerId && r.customerId !== c.stripeCustomerId) store.update('clients', c.id, { stripeCustomerId: r.customerId });
-    sendText({
-      phone: c.phone, name: c.name, email: c.email, subject: `Save your card for ${biz()}`,
-      body: `Hi ${firstName(c.name)}, this is ${bizDot()} To hold your booking, please save a card here. You won’t be charged until your clean is finished. ${r.url}`,
-      note: 'The link works for 24 hours. After they save a card, open their page and tap Check for card.'
+    const b = S().business;
+    openSendSheet({
+      title: `Card link for ${c.name}`, email: c.email, phone: c.phone,
+      subject: `Save your card for ${biz()}`,
+      emailBody: `Hi ${firstName(c.name)},\n\nTo lock in your cleaning, please save a card on file with this secure Stripe link. You won't be charged until your clean is finished:\n${r.url}\n\nThank you,\n${biz()}\n${b.phone}`,
+      textBody: `Hi ${firstName(c.name)}, this is ${bizDot()} I just emailed you a secure link to save your card on file. You won’t be charged until your clean is finished.`,
+      note: 'The link doesn’t expire. After they save a card, open their page and tap Check for card.',
+      onEmail: (to) => { if (to !== c.email) store.update('clients', c.id, { email: to }); }
     });
   } catch (err) { toast(err.message); }
 }
@@ -690,10 +702,13 @@ async function sendPayLink(jobId) {
     const r = await payments.call('/pay-link', { customerId: c.stripeCustomerId || '', clientId: c.id || '', jobId: j.id, amountCents: Math.round(amt * 100), description: `${j.service || 'House cleaning'} on ${fmtShort(j.date)}`, name: c.name || '', email: c.email || '', phone: toE164(c.phone) });
     store.update('jobs', j.id, { stripeSessionId: r.sessionId });
     if (c.id && r.customerId && r.customerId !== c.stripeCustomerId) store.update('clients', c.id, { stripeCustomerId: r.customerId });
-    sendText({
-      phone: c.phone, name: c.name, email: c.email, subject: `Your ${biz()} payment link`,
-      body: `Hi ${firstName(c.name)}, this is ${bizDot()} Thanks for letting us clean your home! Here’s the secure link to pay ${$$(amt)} for your clean on ${fmtShort(j.date)}: ${r.url}`,
-      note: 'The link works for 24 hours. Their card is saved for next time when they pay. Open the job and tap Check payment afterward.'
+    openSendSheet({
+      title: `Payment link for ${c.name || 'client'}`, email: c.email, phone: c.phone,
+      subject: `Your ${biz()} payment link`,
+      emailBody: `Hi ${firstName(c.name)},\n\nThanks for letting us clean your home! Here's the secure link to pay ${$$(amt)} for your clean on ${fmtShort(j.date)}:\n${r.url}\n\nThis link works for 24 hours. Your card is saved for next time when you pay.\n\nThank you,\n${biz()}\n${S().business.phone}`,
+      textBody: `Hi ${firstName(c.name)}, this is ${bizDot()} I just emailed you a secure link to pay for your clean. Thank you!`,
+      note: 'Payment links last 24 hours. Afterward, open the job and tap Check payment.',
+      onEmail: (to) => { if (c.id && to !== c.email) store.update('clients', c.id, { email: to }); }
     });
   } catch (err) { toast(err.message); }
 }
@@ -733,6 +748,220 @@ function jobRow(j, opts = {}) {
   </div></li>`;
 }
 
+
+/* ---------- card-first booking: quote email, card link, then schedule ---------- */
+const cardOverride = new Set(); // clients you chose to schedule without a card
+const hasCard = (c) => !!(c && (c.card || c.cardOnFile));
+const needsCardBlock = (clientId) => S().requireCard !== false && !hasCard(byId('clients', clientId)) && !cardOverride.has(clientId);
+
+function openEmail(to, subject, body) {
+  if (isPhone()) {
+    location.href = `mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  } else {
+    const from = (S().business.email || '').trim();
+    window.open(`https://mail.google.com/mail/?${from ? `authuser=${encodeURIComponent(from)}&` : ''}view=cm&fs=1&to=${encodeURIComponent(to)}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`, '_blank', 'noopener');
+  }
+}
+
+// One screen to email something (with a link) and text a short note through Google Voice (no link).
+function openSendSheet({ title, email = '', phone = '', subject = '', emailBody = '', textBody = '', note = '', textFirst = false, onEmail, onText }) {
+  const d = sheet();
+  const hasPhone = !!digits(phone);
+  const emailSec = `<section class="send-sec">
+      <h3>${textFirst ? 'Email (optional)' : 'Email'}</h3>
+      <div class="field"><label for="sd-to">To</label><input id="sd-to" type="email" inputmode="email" placeholder="name@email.com" value="${esc(email)}"></div>
+      <div class="field"><label for="sd-subj">Subject</label><input id="sd-subj" value="${esc(subject)}"></div>
+      <div class="field"><label for="sd-body">Message</label><textarea id="sd-body" rows="${textFirst ? 6 : 10}">${esc(emailBody)}</textarea></div>
+      <button type="button" class="btn ${textFirst ? 'btn-quiet' : 'btn-leaf'}" data-send-email>${icon('leads')}Open in Gmail</button>
+    </section>`;
+  const textSec = hasPhone && textBody ? `<section class="send-sec">
+      <h3>${textFirst ? 'Text' : 'Then text them'} <span class="muted">${S().textApp === 'sms' ? 'messages app' : 'Google Voice'}, no link</span></h3>
+      <div class="field"><textarea id="sd-text" rows="4" aria-label="Text message">${esc(textBody)}</textarea></div>
+      <p class="tx-to">To <b>${esc(fmtPhone(phone))}</b> <button type="button" class="linkish" data-copy-num>Copy number</button></p>
+      <button type="button" class="btn ${textFirst ? 'btn-leaf' : 'btn-quiet'}" data-send-text>${icon('text')}${S().textApp === 'sms' ? 'Open messages' : 'Copy and open Google Voice'}</button>
+    </section>` : '';
+  d.innerHTML = `<form class="sheet" novalidate>
+    <div class="sheet-head"><h2 id="sheet-title">${esc(title)}</h2><button type="button" class="icon-btn" data-close aria-label="Close">${icon('close')}</button></div>
+    <div class="sheet-body">
+      ${note ? `<p class="hint" style="margin-top:0">${esc(note)}</p>` : ''}
+      ${textFirst ? textSec + emailSec : emailSec + textSec}
+    </div>
+    <div class="sheet-foot"><span class="spacer"></span><button type="button" class="btn btn-quiet" data-close>Done</button></div>
+  </form>`;
+  d.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => d.close()));
+  d.querySelector('form').addEventListener('submit', (e) => e.preventDefault());
+  d.querySelector('[data-send-email]').addEventListener('click', () => {
+    const to = d.querySelector('#sd-to').value.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) { toast('Add their email address first'); d.querySelector('#sd-to').focus(); return; }
+    if (onEmail) onEmail(to);
+    openEmail(to, d.querySelector('#sd-subj').value, d.querySelector('#sd-body').value);
+    toast(hasPhone && textBody && !textFirst ? 'Email opened. Send it, then text them.' : 'Email opened. Tap send in Gmail.');
+  });
+  if (textSec) {
+    d.querySelector('[data-copy-num]').addEventListener('click', async () => toast((await copyText(fmtPhone(phone))) ? 'Number copied' : 'Couldn’t copy'));
+    d.querySelector('[data-send-text]').addEventListener('click', async () => {
+      const t = d.querySelector('#sd-text').value;
+      if (onText) onText();
+      if (S().textApp === 'sms') { location.href = smsHref(phone, t); return; }
+      const ok = await copyText(t);
+      openGoogleVoice(phone, t);
+      toast(ok ? 'Text copied. Paste it in Google Voice.' : 'Couldn’t copy. Copy the text by hand.');
+    });
+  }
+  if (!d.open) d.showModal();
+  d.querySelector('.sheet-body').scrollTop = 0;
+}
+
+function quoteSummary(l) {
+  const recurring = serviceKey(l.service) === 'standard' && num(freqOf(l.frequency)?.days) > 0;
+  const lines = [
+    `${l.service || 'Cleaning'} for a ${homeLabel(l.beds)}${l.baths ? `, ${num(l.baths)} bath` : ''} home`,
+    `${usd0.format(num(l.quote))}${recurring ? ` per visit (${String(l.frequency).toLowerCase()})` : ''}`
+  ];
+  if (l.quoteNote) lines.push(...String(l.quoteNote).split('\n').filter(Boolean));
+  return { recurring, lines };
+}
+const quoteSubject = (l) => `Your ${biz()} quote: ${usd0.format(num(l.quote))}${quoteSummary(l).recurring ? ' per visit' : ''}`;
+function quoteEmail(l, url) {
+  const b = S().business;
+  return [
+    `Hi ${firstName(l.name)},`, '',
+    `Thanks for reaching out to ${biz()}! Here's your quote:`, '',
+    ...quoteSummary(l).lines,
+    'All supplies and equipment are included.', '',
+    url
+      ? `To lock in your clean, save a card on file with this secure Stripe link. You won't be charged until your clean is finished:\n${url}\n\nOnce your card is saved, we'll text you to set up your cleaning date.`
+      : `Reply to this email or text us at ${b.phone} to book.`,
+    '', `Cancellations within 24 hours of an appointment have a ${usd0.format(num(S().lateFee))} fee.`, '',
+    'Thank you,', biz(), b.phone, b.website
+  ].join('\n');
+}
+const quoteSentText = (l, hasLink) => `Hi ${firstName(l.name)}, this is ${bizDot()} I just emailed your quote.${hasLink ? ' To lock in your clean, save a card on file from that email. You won’t be charged until your clean is finished, and then we’ll get you on the schedule!' : ' Reply here with any questions!'} If you don’t see it, check your spam folder.`;
+function scheduledText(j) {
+  const c = clientOf(j);
+  return `Hi ${firstName(c?.name)}! You’re all set. Your ${biz()} clean is scheduled for ${fmtLong(j.date)}${j.time ? ` at ${fmtTime(j.time)}` : ''}. We’ll text you a reminder the day before. Reply here with any questions!`;
+}
+function scheduledEmail(j) {
+  const c = clientOf(j) || {};
+  const b = S().business;
+  return [
+    `Hi ${firstName(c.name)},`, '',
+    'Your clean is scheduled:', '',
+    `${fmtLong(j.date)}${j.time ? ` at ${fmtTime(j.time)}` : ''}`,
+    j.service || '', fullAddr(c), '',
+    'Your card on file is charged when the clean is finished.',
+    `Need to reschedule? Let us know at least 24 hours ahead to avoid the ${usd0.format(num(S().lateFee))} late cancellation fee.`, '',
+    'Thank you,', biz(), b.phone
+  ].filter((x, i, arr) => !(x === '' && arr[i - 1] === '')).join('\n');
+}
+
+async function sendQuote(id, patch = {}) {
+  const l0 = byId('leads', id);
+  if (!l0) return;
+  const l = { ...l0, ...patch };
+  if (!num(l.quote)) { toast('Add a quoted price first'); return; }
+  let url = '';
+  if (payments.on()) {
+    toast('Making a secure card link…');
+    try {
+      const r = await payments.call('/card-link', { customerId: l.stripeCustomerId || '', leadId: l.id, name: l.name, email: l.email || '', phone: toE164(l.phone) });
+      url = r.url;
+      if (r.customerId && r.customerId !== l.stripeCustomerId) store.update('leads', l.id, { stripeCustomerId: r.customerId });
+    } catch (err) { toast(err.message); return; }
+  }
+  openSendSheet({
+    title: `Send quote to ${l.name}`,
+    email: l.email, phone: l.phone,
+    subject: quoteSubject(l), emailBody: quoteEmail(l, url), textBody: quoteSentText(l, !!url),
+    note: url ? 'The card link doesn’t expire. When they save a card, this lead moves to Ready to schedule.' : 'Connect Stripe in Settings to include a card link.',
+    onEmail: (to) => {
+      const next = { email: to, quoteSentAt: Date.now() };
+      if (!l.status || ['New', 'Contacted', 'Follow up'].includes(l.status)) next.status = 'Quoted';
+      if (!l.followUp) next.followUp = addDays(today(), 1);
+      store.update('leads', l.id, next);
+    }
+  });
+}
+
+async function checkLeadCard(id, quiet) {
+  const l = byId('leads', id);
+  if (!l || !l.stripeCustomerId) { if (!quiet) toast('Send them the quote and card link first'); return null; }
+  try {
+    const r = await payments.call('/card', { customerId: l.stripeCustomerId });
+    if (r.card) {
+      const fresh = byId('leads', id) || l;
+      if (!fresh.card) {
+        store.update('leads', l.id, { card: r.card, status: fresh.status === 'Booked' ? 'Booked' : 'Card saved' });
+        toast(`${l.name} saved a card. Ready to schedule.`, { label: 'Schedule', fn: () => scheduleLead(l.id) });
+      } else if (!quiet) toast(`${cardLabel(r.card)} is on file`);
+    } else if (!quiet) toast('No card saved yet');
+    return r.card || null;
+  } catch (err) { if (!quiet) toast(err.message); return null; }
+}
+const leadCheckedAt = new Map();
+function autoCheckLeadCards() {
+  if (!payments.on()) return;
+  const now = Date.now();
+  state.leads
+    .filter((l) => l.stripeCustomerId && !l.card && l.status !== 'Booked' && l.status !== 'Lost')
+    .filter((l) => now - (leadCheckedAt.get(l.id) || 0) > 3 * 60 * 1000)
+    .slice(0, 8)
+    .forEach((l) => { leadCheckedAt.set(l.id, now); checkLeadCard(l.id, true); });
+}
+
+function scheduleLead(id, patch = {}) {
+  const l0 = byId('leads', id);
+  if (!l0) return;
+  const l = { ...l0, ...patch };
+  const go = () => {
+    const existing = l.clientId ? byId('clients', l.clientId) : null;
+    if (existing) {
+      store.update('leads', l.id, { status: 'Booked' });
+      if (l.card && !existing.card) store.update('clients', existing.id, { stripeCustomerId: l.stripeCustomerId, card: l.card, cardOnFile: true });
+      if (!l.card) cardOverride.add(existing.id);
+      openJob(null, { clientId: existing.id, price: l.quote, service: l.service || svcNames()[0] });
+      return;
+    }
+    openClient(null, {
+      name: l.name, phone: l.phone, email: l.email, city: l.city, beds: l.beds, baths: l.baths,
+      service: l.service || svcNames()[0], frequency: l.frequency || freqNames()[0], price: l.quote, source: l.source, notes: l.notes,
+      stripeCustomerId: l.stripeCustomerId || '', card: l.card || null, cardOnFile: !!l.card
+    }, (clientId) => {
+      store.update('leads', l.id, { status: 'Booked', clientId });
+      if (!l.card) cardOverride.add(clientId);
+      openJob(null, { clientId, price: l.quote, service: l.service || svcNames()[0] });
+    });
+  };
+  if (!l.card && S().requireCard !== false) {
+    openConfirm('No card saved yet', `${esc(l.name)} hasn’t saved a card yet, and you lock in a card before scheduling. Send the quote and card link first, or book anyway?`, 'Book anyway', go,
+      { label: 'Send quote', fn: () => sendQuote(l.id, patch) });
+    return;
+  }
+  go();
+}
+
+function showCardBlock(clientId) {
+  const c = byId('clients', clientId);
+  const box = $('#sheet-calc');
+  if (!box) return;
+  box.innerHTML = `<div class="block-card"><b>${esc(c?.name || 'This client')} doesn’t have a card on file.</b> Lock in a card before you schedule.
+    <div class="btn-row" style="margin-top:10px"><button type="button" class="btn btn-sm btn-leaf" data-block-link>Send card link</button><button type="button" class="btn btn-sm btn-quiet" data-block-anyway>Schedule anyway</button></div></div>`;
+  box.querySelector('[data-block-link]').addEventListener('click', () => { sheet().close(); sendCardLink(clientId); });
+  box.querySelector('[data-block-anyway]').addEventListener('click', () => { cardOverride.add(clientId); box.closest('form').requestSubmit(); });
+  box.scrollIntoView({ block: 'nearest' });
+}
+
+function confirmScheduled(j) {
+  const c = clientOf(j);
+  if (!c || (!digits(c.phone) && !c.email) || !isUpcoming(j) || j.date < today()) return;
+  openSendSheet({
+    title: `Let ${c.name} know`,
+    email: c.email, phone: c.phone, textFirst: true,
+    subject: `Your ${biz()} clean is scheduled`, emailBody: scheduledEmail(j), textBody: scheduledText(j),
+    onEmail: (to) => { if (to !== c.email) store.update('clients', c.id, { email: to }); }
+  });
+}
+
 /* ================================================================ needs-you engine */
 function needsYou() {
   const t = today();
@@ -740,10 +969,14 @@ function needsYou() {
   state.leads.forEach((l) => {
     const a = leadAction(l);
     if (!a) return;
+    if (a.tone === 'leaf') {
+      items.push({ tone: 'leaf', ic: 'check', pri: 0, title: `${l.name} saved a card`, sub: `Ready to schedule${l.quote ? `, quoted ${$$(num(l.quote))}` : ''}`, btn: `<button class="btn btn-sm btn-leaf" data-act="schedule-lead" data-id="${esc(l.id)}">Schedule</button>`, act: `data-act="edit-lead" data-id="${esc(l.id)}"` });
+      return;
+    }
     const age = l.dateIn ? daysBetween(l.dateIn, t) : 0;
     items.push({
       tone: a.tone, ic: 'leads', pri: a.tone === 'red' ? 1 : 3,
-      title: !l.status || l.status === 'New' ? `${l.name} is waiting on a reply` : `Follow up with ${l.name}`,
+      title: !l.status || l.status === 'New' ? `${l.name} is waiting on a reply` : (l.stripeCustomerId ? `${l.name} hasn’t saved a card yet` : `Follow up with ${l.name}`),
       sub: `${l.source || 'Lead'}${l.quote ? `, quoted ${$$(num(l.quote))}` : ''}${age > 0 ? `, ${age} day${age === 1 ? '' : 's'} ago` : ', today'}`,
       act: `data-act="edit-lead" data-id="${esc(l.id)}"`
     });
@@ -1137,6 +1370,14 @@ function calcQuote(q) {
   const fee = round2(perVisit * num(S().cardPct) + num(S().cardFixed));
   return { ...c, addons, min, minApplied: raw < min, perVisit, recurring, deepFirst, first, pay, fee, profit: round2(perVisit - pay - fee) };
 }
+function quoteNoteFor(q, r) {
+  const lines = [];
+  if (r.deepFirst) lines.push(`First visit (deep clean): ${usd0.format(r.first)}`);
+  else if (r.first < r.perVisit) lines.push(`First visit: ${usd0.format(r.first)}`);
+  const adds = Object.entries(q.addons || {}).map(([i, n]) => { const a = S().addons[i]; return a ? `${a.name}${num(n) > 1 ? ` x${num(n)}` : ''}` : ''; }).filter(Boolean);
+  if (adds.length) lines.push(`Includes: ${adds.join(', ')}`);
+  return lines.join('\n');
+}
 function quoteText(q, r) {
   let s = `Hi ${firstName(q.name)}! Thanks for reaching out to ${biz()}! Your ${String(q.service || 'cleaning').toLowerCase()} for a ${homeLabel(q.beds)}, ${num(q.baths)} bath home is ${usd0.format(r.perVisit)}`;
   if (r.recurring) s += ` per visit (${String(q.frequency).toLowerCase()})`;
@@ -1168,7 +1409,8 @@ function quoteResult(q) {
     </div>
     <div class="msg-box" id="quote-msg">${esc(msg)}</div>
     <div class="btn-row">
-      ${textBtn('Text quote', q.phone, msg, 'btn-leaf', q.name)}
+      <button class="btn btn-sm btn-leaf" data-act="quote-send">${icon('leads')}Email quote + card link</button>
+      ${textBtn('Text quote', q.phone, msg, 'btn-quiet', q.name)}
       <button class="btn btn-sm btn-quiet" data-act="copy" data-src="#quote-msg">Copy text</button>
       <button class="btn btn-sm btn-quiet" data-act="quote-to-lead">Save as lead</button>
     </div>
@@ -1186,6 +1428,7 @@ VIEWS.quote = () => {
         <div class="fields">
           <div class="field half"><label for="q-name">Customer name</label><input id="q-name" name="name" value="${esc(q.name)}"></div>
           <div class="field half"><label for="q-phone">Phone</label><input id="q-phone" name="phone" type="tel" value="${esc(q.phone)}"></div>
+          <div class="field"><label for="q-email">Email</label><input id="q-email" name="email" type="email" inputmode="email" value="${esc(q.email || '')}" placeholder="Where the quote and card link go"></div>
           <div class="field half"><label for="q-beds">Home size</label><select id="q-beds" name="beds">${sizes.map((r) => `<option value="${num(r.beds)}"${num(q.beds) === num(r.beds) ? ' selected' : ''}>${esc(r.label)}</option>`).join('')}</select></div>
           <div class="field half"><label for="q-baths">Bathrooms</label><select id="q-baths" name="baths">${bathOpts.map((b) => `<option value="${b}"${num(q.baths) === b ? ' selected' : ''}>${b}</option>`).join('')}</select></div>
           <div class="field half"><label for="q-service">Service</label><select id="q-service" name="service">${S().services.map((s) => `<option${s.name === q.service ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}</select></div>
@@ -1202,7 +1445,7 @@ VIEWS.quote = () => {
       const form = $('#quote-form');
       const upd = () => {
         const fd = new FormData(form);
-        Object.assign(q, { name: fd.get('name'), phone: fd.get('phone'), beds: num(fd.get('beds')), baths: num(fd.get('baths')), service: fd.get('service'), frequency: fd.get('frequency'), firstPct: fd.get('firstPct'), firstDeep: !!fd.get('firstDeep') });
+        Object.assign(q, { name: fd.get('name'), phone: fd.get('phone'), email: fd.get('email'), beds: num(fd.get('beds')), baths: num(fd.get('baths')), service: fd.get('service'), frequency: fd.get('frequency'), firstPct: fd.get('firstPct'), firstDeep: !!fd.get('firstDeep') });
         q.addons = {};
         S().addons.forEach((a, i) => { const v = num(fd.get(`addon-${i}`)); if (v > 0) q.addons[i] = v; });
         $('#quote-out').innerHTML = quoteResult(q);
@@ -1238,6 +1481,7 @@ VIEWS.settings = () => {
         <div class="field half"><label for="s-textApp">Text buttons open</label><select id="s-textApp" name="textApp">
           <option value="googlevoice"${s.textApp !== 'sms' ? ' selected' : ''}>Google Voice</option>
           <option value="sms"${s.textApp === 'sms' ? ' selected' : ''}>My phone’s messages app</option></select></div>
+        <div class="field half"><label class="toggle" style="margin-top:22px"><input type="checkbox" name="requireCard"${s.requireCard !== false ? ' checked' : ''}> Require a card on file before scheduling</label></div>
         <div class="field"><label for="s-stripeUrl">Stripe payments helper address</label><input id="s-stripeUrl" name="stripeUrl" type="url" placeholder="https://freshline-payments.yourname.workers.dev" value="${esc(s.stripeUrl)}">
           <p class="hint">From setup guide part 2. Lets you save client cards, charge them after a clean, and send payment links. <button type="button" class="linkish" data-act="stripe-test">Test connection</button></p></div>
 
@@ -1283,7 +1527,7 @@ VIEWS.settings = () => {
         const next = {
           ...S(),
           business: { name: v('b_name'), phone: v('b_phone'), email: v('b_email'), website: v('b_website'), area: S().business.area },
-          reviewLink: v('reviewLink'), textApp: v('textApp'), stripeUrl: v('stripeUrl').replace(/\/+$/, ''),
+          reviewLink: v('reviewLink'), textApp: v('textApp'), stripeUrl: v('stripeUrl').replace(/\/+$/, ''), requireCard: f.elements.requireCard.checked,
           lateFee: n('lateFee'), monthlyGoal: n('monthlyGoal'), cardPct: n('cardPct') / 100, cardFixed: n('cardFixed'), defaultPayPct: n('defaultPayPct') / 100,
           pricingVersion: DEFAULTS.pricingVersion,
           pricing: { sizes, extraBath: { standard: n('xb_standard'), deep: n('xb_deep'), move: n('xb_move') }, minimum: n('p_minimum'), roundTo: n('p_roundTo') || 1 },
@@ -1410,13 +1654,15 @@ function openForm({ title, fields, values = {}, onSave, onDelete, quick = '', bu
   return form;
 }
 
-function openConfirm(title, text, okLabel, fn) {
+function openConfirm(title, text, okLabel, fn, alt) {
   const d = sheet();
   d.innerHTML = `<form class="sheet"><div class="sheet-head"><h2 id="sheet-title">${esc(title)}</h2><button type="button" class="icon-btn" data-close aria-label="Close">${icon('close')}</button></div>
     <div class="sheet-body"><p class="sheet-msg">${text}</p></div>
-    <div class="sheet-foot"><span class="spacer"></span><button type="button" class="btn btn-quiet" data-close>Cancel</button><button type="submit" class="btn btn-leaf">${esc(okLabel)}</button></div></form>`;
+    <div class="sheet-foot"><span class="spacer"></span>${alt ? `<button type="button" class="btn btn-leaf" data-alt>${esc(alt.label)}</button><button type="submit" class="btn btn-quiet">${esc(okLabel)}</button>` : `<button type="button" class="btn btn-quiet" data-close>Cancel</button><button type="submit" class="btn btn-leaf">${esc(okLabel)}</button>`}</div></form>`;
   d.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => d.close()));
-  d.querySelector('form').addEventListener('submit', (e) => { e.preventDefault(); fn(); d.close(); });
+  if (alt) d.querySelector('[data-alt]').addEventListener('click', () => { d.close(); alt.fn(); });
+  // close first: fn may open another sheet in this same dialog
+  d.querySelector('form').addEventListener('submit', (e) => { e.preventDefault(); d.close(); fn(); });
   if (!d.open) d.showModal();
 }
 
@@ -1452,7 +1698,7 @@ const CLIENT_FIELDS = [
   { k: 'source', l: 'Lead source', t: 'select', o: () => S().leadSources, blank: 'Choose one', w: 'half' },
   { k: 'status', l: 'Status', t: 'select', o: CLIENT_STATUS, w: 'half' },
   { k: 'review', l: 'Google review', t: 'select', o: REVIEW, w: 'half' },
-  { k: 'cardOnFile', l: 'Card on file', t: 'toggle', w: 'half' },
+  { k: 'cardOnFile', l: 'Card on file (if saved outside Stripe)', t: 'toggle' },
   { k: 'notes', l: 'Notes', t: 'textarea' }
 ];
 const LEAD_FIELDS = [
@@ -1510,6 +1756,7 @@ function openJob(id, preset = {}) {
     if (!v.clientId) { toast('Choose a client'); return false; }
     const data = { ...v };
     if (j) { store.update('jobs', j.id, data); toast('Job saved'); return data; }
+    if (needsCardBlock(v.clientId)) { showCardBlock(v.clientId); return false; }
     const newId = store.add('jobs', data);
     toast('Job added');
     return { ...data, id: newId };
@@ -1533,7 +1780,12 @@ function openJob(id, preset = {}) {
   openForm({
     title: j ? `${clientName(j)}` : 'New job',
     fields: JOB_FIELDS, values, quick, buttons,
-    onSave: (v) => save(v) !== false,
+    onSave: (v) => {
+      const r = save(v);
+      if (r === false) return false;
+      if (!j && r.id) setTimeout(() => confirmScheduled(r), 80);
+      return true;
+    },
     onDelete: j ? () => { store.remove('jobs', j.id); toast('Job deleted'); } : null,
     onInput: (form, v, e) => {
       if (e && e.target && e.target.name === 'clientId') {
@@ -1573,7 +1825,9 @@ function openClient(id, preset = {}, after) {
     onInput: (form, v) => suggestPrice(form, v, 'price'),
     onSave: (v) => {
       if (c) { store.update('clients', c.id, v); toast('Client saved'); return true; }
-      const newId = store.add('clients', v);
+      const extras = {};
+      Object.keys(preset).forEach((k) => { if (!CLIENT_FIELDS.some((f) => f.k === k) && preset[k] !== undefined) extras[k] = preset[k]; });
+      const newId = store.add('clients', { ...extras, ...v });
       toast('Client added');
       if (after) whenExists('clients', newId, after); else location.hash = `#/client/${newId}`;
       return true;
@@ -1589,10 +1843,15 @@ function openClient(id, preset = {}, after) {
 
 function openLead(id, preset = {}) {
   const l = id ? byId('leads', id) : null;
+  const open = l && l.status !== 'Booked' && l.status !== 'Lost';
   const quick = l ? [
+    open && l.card ? `<button type="button" class="btn btn-sm btn-leaf" data-act="schedule-lead" data-id="${esc(l.id)}">${icon('calendar')}Schedule clean</button>` : '',
+    open && !l.card ? `<button type="button" class="btn btn-sm btn-leaf" data-act="send-quote" data-id="${esc(l.id)}">${icon('leads')}${l.stripeCustomerId ? 'Resend quote + card link' : 'Send quote + card link'}</button>` : '',
+    open && !l.card && l.stripeCustomerId ? `<button type="button" class="btn btn-sm btn-quiet" data-act="lead-card-check" data-id="${esc(l.id)}">Check for card</button>` : '',
+    l.card ? `<span class="pill leaf" style="align-self:center">${esc(cardLabel(l.card))} saved</span>` : '',
     actBtn('Call', 'phone', callHref(l.phone)),
-    textBtn(l.quote ? 'Text quote' : 'Text', l.phone, l.quote ? quoteText({ name: l.name, service: l.service, beds: l.beds, baths: l.baths, frequency: '' }, { perVisit: num(l.quote), first: num(l.quote) }) : `Hi ${firstName(l.name)}, this is ${biz()}, thanks for reaching out! `, 'btn-quiet', l.name),
-    l.status !== 'Booked' ? `<button type="button" class="btn btn-sm btn-leaf" data-act="book-lead" data-id="${esc(l.id)}">${icon('check')}Book as client</button>` : ''
+    textBtn('Text', l.phone, `Hi ${firstName(l.name)}, this is ${biz()}, thanks for reaching out! `, 'btn-quiet', l.name),
+    open && !l.card ? `<button type="button" class="btn btn-sm btn-quiet" data-act="schedule-lead" data-id="${esc(l.id)}">Schedule</button>` : ''
   ].join('') : '';
   openForm({
     title: l ? l.name : 'New lead',
@@ -1611,6 +1870,13 @@ function openLead(id, preset = {}) {
 function whenExists(col, id, fn, tries = 40) {
   if (byId(col, id) || tries <= 0) { setTimeout(() => fn(id), 30); return; }
   setTimeout(() => whenExists(col, id, fn, tries - 1), 50);
+}
+
+function sheetLeadValues(el) {
+  const form = el.closest && el.closest('#sheet form');
+  if (!form || !form.elements.name || !form.elements.quote) return {};
+  const v = readForm(form, LEAD_FIELDS);
+  return v.name ? v : {};
 }
 
 function bookLead(id) {
@@ -1727,7 +1993,20 @@ const ACTIONS = {
   'edit-client': (el) => openClient(el.dataset.id),
   'new-lead': () => openLead(null),
   'edit-lead': (el) => openLead(el.dataset.id),
-  'book-lead': (el) => bookLead(el.dataset.id),
+  'book-lead': (el) => scheduleLead(el.dataset.id),
+  'schedule-lead': (el) => scheduleLead(el.dataset.id, sheetLeadValues(el)),
+  'send-quote': (el) => {
+    const patch = sheetLeadValues(el);
+    if (Object.keys(patch).length) store.update('leads', el.dataset.id, patch);
+    sendQuote(el.dataset.id, patch);
+  },
+  'lead-card-check': (el) => checkLeadCard(el.dataset.id, false),
+  'quote-send': () => {
+    const q = state.quote; const r = calcQuote(q);
+    if (!String(q.name || '').trim()) { toast('Add the customer’s name'); return; }
+    const id = store.add('leads', { name: q.name, phone: q.phone, email: q.email || '', dateIn: today(), beds: num(q.beds), baths: num(q.baths), service: q.service, frequency: q.frequency, quote: r.perVisit, quoteNote: quoteNoteFor(q, r), status: 'Quoted', followUp: addDays(today(), 1) });
+    whenExists('leads', id, () => sendQuote(id));
+  },
   'new-cleaner': () => openCleaner(null),
   'edit-cleaner': (el) => openCleaner(el.dataset.id),
   'new-expense': () => openExpense(null),
@@ -1758,7 +2037,7 @@ const ACTIONS = {
   },
   'quote-to-lead': () => {
     const q = state.quote; const r = calcQuote(q);
-    openLead(null, { name: q.name, phone: q.phone, beds: num(q.beds), baths: num(q.baths), service: q.service, frequency: q.frequency, quote: r.perVisit, status: 'Quoted', followUp: addDays(today(), 2), notes: `${q.frequency}${num(q.firstPct) ? `, first visit ${usd0.format(r.first)}` : ''}` });
+    openLead(null, { name: q.name, phone: q.phone, email: q.email || '', beds: num(q.beds), baths: num(q.baths), service: q.service, frequency: q.frequency, quote: r.perVisit, quoteNote: quoteNoteFor(q, r), status: 'Quoted', followUp: addDays(today(), 2) });
   },
   'row-add': (el) => {
     const tb = $(`[data-table="${el.dataset.table}"] tbody`);
