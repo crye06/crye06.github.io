@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Thank you | Freshline Cleaning Co.</title>
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@700;800&amp;family=Source+Sans+3:wght@400;600&amp;display=swap">
+<style>
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px; box-sizing: border-box;
+    background: #EEF4EA; color: #08234A; font: 17px/1.5 "Source Sans 3", Arial, sans-serif; }
+  .card { width: min(440px, 100%); background: #fff; border: 1px solid #DCE5D6; border-radius: 20px; padding: 32px 28px; text-align: center; }
+  img { width: 200px; max-width: 70%; margin-bottom: 18px; }
+  h1 { font: 800 1.5rem/1.2 Montserrat, Arial, sans-serif; letter-spacing: -0.02em; margin: 0 0 10px; }
+  p { color: #46566B; margin: 0 0 10px; }
+  .line { height: 4px; width: 64px; background: #7AA843; border-radius: 4px; margin: 18px auto; }
+  a { color: #3E6A1E; font-weight: 600; }
+</style>
+</head>
+<body>
+<main class="card">
+  <img src="/assets/img/freshline-wordmark.png" alt="Freshline Cleaning Co.">
+  <h1 id="t">Thank you!</h1>
+  <p id="m">You're all set.</p>
+  <div class="line"></div>
+  <p>Questions? Call or text <a href="tel:+16155107493">(615) 510-7493</a></p>
+</main>
+<script>
+  var s = new URLSearchParams(location.search).get('s');
+  var copy = {
+    card: ['Your card is saved', "You won't be charged until your clean is finished. We'll see you soon!"],
+    paid: ['Payment received', 'Thank you for choosing Freshline Cleaning Co. Your card is saved for your next clean, so you won\'t need to do this again.'],
+    cancel: ['Nothing was saved', 'No problem. If you meant to finish, use the link we texted you again, or reach out and we can help.']
+  }[s];
+  if (copy) { document.getElementById('t').textContent = copy[0]; document.getElementById('m').textContent = copy[1]; }
+</script>
+</body>
+</html>
