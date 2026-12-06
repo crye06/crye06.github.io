@@ -16,24 +16,46 @@ const CLEANER_STATUS = ['Active', 'Training', 'Inactive'];
 const DEFAULTS = {
   business: { name: 'Freshline Cleaning Co.', phone: '(615) 510-7493', email: 'freshlinecleaningco@gmail.com', website: 'freshlinecleaningco.com', area: 'Nashville and Middle Tennessee' },
   lateFee: 50, cardPct: 0.029, cardFixed: 0.30, defaultPayPct: 0.5, monthlyGoal: 10000, reviewLink: '',
-  pricing: { base: 80, bed: 20, bath: 25, sqftIncluded: 2000, sqftRate: 5, roundTo: 5 },
+  textApp: 'googlevoice', stripeUrl: '',
+  // Prices from freshlinecleaningco.com/pricing (December 2026)
+  pricingVersion: 2,
+  pricing: {
+    sizes: [
+      { label: 'Studio', beds: 0, baths: 1, standard: 120, deep: 200, move: 225 },
+      { label: '1 bedroom', beds: 1, baths: 1, standard: 130, deep: 215, move: 245 },
+      { label: '2 bedrooms', beds: 2, baths: 2, standard: 150, deep: 260, move: 295 },
+      { label: '3 bedrooms', beds: 3, baths: 2, standard: 180, deep: 320, move: 365 },
+      { label: '4 bedrooms', beds: 4, baths: 3, standard: 220, deep: 390, move: 440 },
+      { label: '5 bedrooms', beds: 5, baths: 3, standard: 265, deep: 460, move: 520 },
+      { label: '6+ bedrooms', beds: 6, baths: 4, standard: 310, deep: 540, move: 600 }
+    ],
+    extraBath: { standard: 25, deep: 40, move: 45 },
+    minimum: 120,
+    roundTo: 5
+  },
   services: [
-    { name: 'Standard Clean', mult: 1 },
-    { name: 'Deep Clean', mult: 1.5 },
-    { name: 'Move-In / Move-Out', mult: 1.75 }
+    { key: 'standard', name: 'Standard cleaning' },
+    { key: 'deep', name: 'Deep cleaning' },
+    { key: 'move', name: 'Move-in / move-out' }
   ],
   frequencies: [
-    { name: 'One-time', discount: 0, days: 0 },
-    { name: 'Weekly', discount: 0.2, days: 7 },
-    { name: 'Every 2 weeks', discount: 0.15, days: 14 },
-    { name: 'Monthly', discount: 0.1, days: 30 }
+    { name: 'One time', discount: 0, days: 0 },
+    { name: 'Weekly', discount: 0.15, days: 7 },
+    { name: 'Every 2 weeks', discount: 0.10, days: 14 },
+    { name: 'Monthly', discount: 0.05, days: 28 }
   ],
   addons: [
-    { name: 'Inside oven', price: 35 }, { name: 'Inside fridge', price: 35 }, { name: 'Inside cabinets', price: 40 },
-    { name: 'Interior windows and glass doors', price: 40 }, { name: 'Detailed blinds', price: 30 },
-    { name: 'Laundry and bed linens', price: 20 }, { name: 'Kitchen reset', price: 25 },
-    { name: 'Garage sweep-out', price: 25 }, { name: 'Organization (per hour)', price: 40 },
-    { name: 'Heavy pet hair or buildup', price: 30 }
+    { name: 'Inside the oven', price: 35, unit: '' },
+    { name: 'Inside the refrigerator', price: 35, unit: '' },
+    { name: 'Inside cabinets', price: 45, unit: '' },
+    { name: 'Interior windows', price: 6, unit: 'window' },
+    { name: 'Blinds', price: 8, unit: 'blind' },
+    { name: 'Laundry (wash, dry, fold)', price: 25, unit: 'load' },
+    { name: 'Change bed linens', price: 10, unit: 'bed' },
+    { name: 'Kitchen reset (dishes put away)', price: 20, unit: '' },
+    { name: 'Garage sweep-out', price: 35, unit: '' },
+    { name: 'Light organizing', price: 40, unit: 'hour' },
+    { name: 'Heavy pet hair or buildup', price: 30, unit: '' }
   ],
   leadSources: ['Website', 'Facebook Ads', 'Facebook Groups', 'Nextdoor', 'Thumbtack', 'Google Ads', 'Google (organic)', 'TikTok', 'Referral', 'Repeat customer', 'Other'],
   expenseCategories: ['Facebook Ads', 'Google Ads', 'Thumbtack', 'Nextdoor', 'Supplies', 'Equipment', 'Insurance', 'License and fees', 'Software', 'Phone', 'Background checks', 'Other']
@@ -198,6 +220,7 @@ function cleanerOwed(c) {
 
 /* ================================================================ message templates */
 const biz = () => S().business.name || 'Freshline Cleaning Co.';
+const bizDot = () => (/[.!?]$/.test(biz()) ? biz() : `${biz()}.`);
 function reminderText(j) {
   const c = clientOf(j);
   return `Hi ${firstName(c?.name)}, this is ${biz()} with a reminder: your cleaning is ${fmtLong(j.date)}${j.time ? ` at ${fmtTime(j.time)}` : ''}. Reply YES to confirm. Thank you!`;
@@ -265,6 +288,7 @@ class FirebaseStore {
     return this.A.signInWithPopup(this.auth, p);
   }
   signOut() { return this.A.signOut(this.auth); }
+  getToken() { return this.auth.currentUser ? this.auth.currentUser.getIdToken() : Promise.reject(new Error('Not signed in')); }
   start(onData) {
     const { collection, doc, onSnapshot } = this.F;
     const fail = (err) => onData('error', err);
@@ -287,22 +311,23 @@ function seedDemo() {
   const put = (col, obj) => { const k = id(col.slice(0, 2)); data[col][k] = { ...obj, createdAt: Date.now() + i }; return k; };
   const maria = put('cleaners', { name: 'Maria Lopez', phone: '(615) 555-0142', area: 'Franklin', status: 'Active', payType: 'percent', payPct: 0.5, days: 'Mon to Fri', bgCheck: true, paperwork: true, startDate: d(-20) });
   const ashley = put('cleaners', { name: 'Ashley Carter', phone: '(615) 555-0187', area: 'Brentwood', status: 'Training', payType: 'hourly', hourly: 22, days: 'Tue, Wed, Sat', bgCheck: true, paperwork: false, startDate: d(-8) });
-  const jess = put('clients', { name: 'Jessica Miller', phone: '(615) 555-0110', email: 'jessica@example.com', address: '214 Maple Ridge Dr', city: 'Franklin', beds: 3, baths: 2, sqft: 1850, service: 'Standard Clean', frequency: 'Every 2 weeks', price: 150, preferredTime: 'Tuesday mornings', entry: 'Garage code 4417', pets: 'One friendly dog', cardOnFile: true, source: 'Facebook Ads', status: 'Active', review: 'Left review' });
-  const kara = put('clients', { name: 'Kara Reed', phone: '(615) 555-0133', email: 'kara@example.com', address: '88 Cool Springs Blvd', city: 'Brentwood', beds: 4, baths: 3, sqft: 2600, service: 'Standard Clean', frequency: 'Weekly', price: 160, preferredTime: 'Wednesday afternoons', entry: 'Lockbox on back door, 2290', pets: 'Two cats', cardOnFile: true, source: 'Thumbtack', status: 'Active', review: 'Not asked' });
-  const dana = put('clients', { name: 'Dana Brooks', phone: '(615) 555-0168', email: 'dana@example.com', address: '1402 Old Fort Pkwy', city: 'Murfreesboro', beds: 2, baths: 2, sqft: 1100, service: 'Move-In / Move-Out', frequency: 'One-time', price: 260, entry: 'Landlord lets the crew in', cardOnFile: true, source: 'Nextdoor', status: 'Active', review: 'Not asked', notes: 'Got the 15% launch offer' });
-  const tom = put('clients', { name: 'Tom Whitaker', phone: '(615) 555-0124', address: '9 Hillsboro Ct', city: 'Nashville', beds: 3, baths: 2.5, service: 'Standard Clean', frequency: 'Monthly', price: 175, cardOnFile: true, source: 'Referral', status: 'Active', review: 'Not asked' });
-  put('jobs', { clientId: jess, date: d(-3), time: '09:00', service: 'Standard Clean', cleanerId: maria, hours: 3, status: 'Completed', price: 150, paid: 'Paid', cleanerPaid: false });
-  put('jobs', { clientId: kara, date: d(-2), time: '13:00', service: 'Standard Clean', cleanerId: ashley, hours: 3, status: 'Completed', price: 160, paid: 'Unpaid', cleanerPaid: false });
-  put('jobs', { clientId: tom, date: d(-30), time: '10:00', service: 'Standard Clean', cleanerId: maria, hours: 3, status: 'Completed', price: 175, paid: 'Paid', cleanerPaid: true });
-  put('jobs', { clientId: dana, date: t, time: '10:00', service: 'Move-In / Move-Out', cleanerId: maria, hours: 5, status: 'Confirmed', price: 260, discount: 39, paid: 'Unpaid', notes: 'Empty unit. Focus on kitchen and baths.' });
-  put('jobs', { clientId: kara, date: t, time: '14:00', service: 'Standard Clean', cleanerId: ashley, hours: 3, status: 'Scheduled', price: 160, paid: 'Unpaid' });
-  put('jobs', { clientId: kara, date: d(7), time: '13:00', service: 'Standard Clean', hours: 3, status: 'Scheduled', price: 160, paid: 'Unpaid' });
-  put('jobs', { clientId: tom, date: d(1), time: '09:30', service: 'Standard Clean', cleanerId: maria, hours: 3, status: 'Scheduled', price: 175, paid: 'Unpaid' });
-  put('leads', { name: 'Brianna Hayes', dateIn: d(-1), phone: '(615) 555-0177', city: 'Nolensville', source: 'Facebook Ads', service: 'Standard Clean', beds: 3, baths: 2, quote: 180, status: 'Quoted', followUp: t, notes: 'Wants every 2 weeks. Asked about pets.' });
-  put('leads', { name: 'Marcus Webb', dateIn: t, phone: '(615) 555-0193', city: 'Smyrna', source: 'Thumbtack', service: 'Deep Clean', beds: 4, baths: 2, status: 'New' });
-  put('leads', { name: 'Lauren Price', dateIn: d(-6), phone: '(615) 555-0151', city: 'Spring Hill', source: 'Facebook Groups', service: 'Deep Clean', beds: 3, baths: 2.5, quote: 240, status: 'Lost', notes: 'Went with a cheaper option' });
-  put('leads', { name: 'Jessica Miller', dateIn: d(-12), phone: '(615) 555-0110', city: 'Franklin', source: 'Facebook Ads', service: 'Standard Clean', beds: 3, baths: 2, quote: 150, status: 'Booked', clientId: jess });
-  put('leads', { name: 'Kara Reed', dateIn: d(-11), phone: '(615) 555-0133', city: 'Brentwood', source: 'Thumbtack', service: 'Standard Clean', beds: 4, baths: 3, quote: 160, status: 'Booked', clientId: kara });
+  const STD = 'Standard cleaning'; const DEEP = 'Deep cleaning'; const MOVE = 'Move-in / move-out';
+  const jess = put('clients', { name: 'Jessica Miller', phone: '(615) 555-0110', email: 'jessica@example.com', address: '214 Maple Ridge Dr', city: 'Franklin', beds: 3, baths: 2, sqft: 1850, service: STD, frequency: 'Every 2 weeks', price: 160, preferredTime: 'Tuesday mornings', entry: 'Garage code 4417', pets: 'One friendly dog', cardOnFile: true, stripeCustomerId: 'cus_demo_jess', card: { brand: 'visa', last4: '4242', expMonth: 4, expYear: 2029 }, source: 'Facebook Ads', status: 'Active', review: 'Left review' });
+  const kara = put('clients', { name: 'Kara Reed', phone: '(615) 555-0133', email: 'kara@example.com', address: '88 Cool Springs Blvd', city: 'Brentwood', beds: 4, baths: 3, sqft: 2600, service: STD, frequency: 'Weekly', price: 185, preferredTime: 'Wednesday afternoons', entry: 'Lockbox on back door, 2290', pets: 'Two cats', cardOnFile: false, source: 'Thumbtack', status: 'Active', review: 'Not asked' });
+  const dana = put('clients', { name: 'Dana Brooks', phone: '(615) 555-0168', email: 'dana@example.com', address: '1402 Old Fort Pkwy', city: 'Murfreesboro', beds: 2, baths: 2, sqft: 1100, service: MOVE, frequency: 'One time', price: 295, entry: 'Landlord lets the crew in', cardOnFile: true, stripeCustomerId: 'cus_demo_dana', card: { brand: 'mastercard', last4: '4444', expMonth: 9, expYear: 2028 }, source: 'Nextdoor', status: 'Active', review: 'Not asked', notes: 'Got the 15% launch offer' });
+  const tom = put('clients', { name: 'Tom Whitaker', phone: '(615) 555-0124', address: '9 Hillsboro Ct', city: 'Nashville', beds: 3, baths: 2.5, service: STD, frequency: 'Monthly', price: 185, cardOnFile: false, source: 'Referral', status: 'Active', review: 'Not asked' });
+  put('jobs', { clientId: jess, date: d(-3), time: '09:00', service: STD, cleanerId: maria, hours: 3, status: 'Completed', price: 160, paid: 'Paid', cleanerPaid: false });
+  put('jobs', { clientId: kara, date: d(-2), time: '13:00', service: STD, cleanerId: ashley, hours: 3, status: 'Completed', price: 185, paid: 'Unpaid', cleanerPaid: false });
+  put('jobs', { clientId: tom, date: d(-30), time: '10:00', service: STD, cleanerId: maria, hours: 3, status: 'Completed', price: 185, paid: 'Paid', cleanerPaid: true });
+  put('jobs', { clientId: dana, date: t, time: '10:00', service: MOVE, cleanerId: maria, hours: 5, status: 'Confirmed', price: 295, discount: 44, paid: 'Unpaid', notes: 'Empty unit. Focus on kitchen and baths.' });
+  put('jobs', { clientId: kara, date: t, time: '14:00', service: STD, cleanerId: ashley, hours: 3, status: 'Scheduled', price: 185, paid: 'Unpaid' });
+  put('jobs', { clientId: kara, date: d(7), time: '13:00', service: STD, hours: 3, status: 'Scheduled', price: 185, paid: 'Unpaid' });
+  put('jobs', { clientId: tom, date: d(1), time: '09:30', service: STD, cleanerId: maria, hours: 3, status: 'Scheduled', price: 185, paid: 'Unpaid' });
+  put('leads', { name: 'Brianna Hayes', dateIn: d(-1), phone: '(615) 555-0177', city: 'Nolensville', source: 'Facebook Ads', service: STD, beds: 3, baths: 2, quote: 160, status: 'Quoted', followUp: t, notes: 'Wants every 2 weeks. Asked about pets.' });
+  put('leads', { name: 'Marcus Webb', dateIn: t, phone: '(615) 555-0193', city: 'Smyrna', source: 'Thumbtack', service: DEEP, beds: 4, baths: 2, status: 'New' });
+  put('leads', { name: 'Lauren Price', dateIn: d(-6), phone: '(615) 555-0151', city: 'Spring Hill', source: 'Facebook Groups', service: DEEP, beds: 3, baths: 2.5, quote: 340, status: 'Lost', notes: 'Went with a cheaper option' });
+  put('leads', { name: 'Jessica Miller', dateIn: d(-12), phone: '(615) 555-0110', city: 'Franklin', source: 'Facebook Ads', service: STD, beds: 3, baths: 2, quote: 160, status: 'Booked', clientId: jess });
+  put('leads', { name: 'Kara Reed', dateIn: d(-11), phone: '(615) 555-0133', city: 'Brentwood', source: 'Thumbtack', service: STD, beds: 4, baths: 3, quote: 185, status: 'Booked', clientId: kara });
   put('expenses', { date: d(-4), category: 'Facebook Ads', description: 'Meta ads', amount: 60 });
   put('expenses', { date: d(-3), category: 'Thumbtack', description: 'Lead credits', amount: 45 });
   put('expenses', { date: d(-2), category: 'Supplies', description: 'Microfiber cloths and sprays', amount: 38 });
@@ -321,8 +346,12 @@ function onData(col, rows) {
     return;
   }
   if (col === 'settings') {
-    const r = rows || {};
-    state.settings = { ...clone(DEFAULTS), ...r, business: { ...DEFAULTS.business, ...(r.business || {}) }, pricing: { ...DEFAULTS.pricing, ...(r.pricing || {}) } };
+    const r = { ...(rows || {}) };
+    if (r.pricingVersion !== DEFAULTS.pricingVersion) {
+      // older saved settings used placeholder prices: switch to the website price list
+      ['pricing', 'services', 'frequencies', 'addons', 'pricingVersion'].forEach((k) => delete r[k]);
+    }
+    state.settings = { ...clone(DEFAULTS), ...r, business: { ...DEFAULTS.business, ...(r.business || {}) }, pricing: { ...clone(DEFAULTS.pricing), ...(r.pricing || {}) } };
   } else {
     state[col] = rows;
   }
@@ -468,6 +497,228 @@ function actBtn(label, ic, href, cls = 'btn-quiet') {
   return `<a class="btn btn-sm ${cls}" href="${esc(href)}"${ext}>${icon(ic)}${label}</a>`;
 }
 const addBtn = (label, act, extra = '') => `<button class="btn btn-leaf btn-sm" data-act="${act}"${extra}>${icon('plus')}${esc(label)}</button>`;
+
+/* ---------- phone numbers, calls and texts (Google Voice) ---------- */
+function toE164(p) {
+  const raw = String(p || '').trim();
+  const d = raw.replace(/\D/g, '');
+  if (!d) return '';
+  if (raw.startsWith('+')) return `+${d}`;
+  if (d.length === 10) return `+1${d}`;
+  if (d.length === 11 && d[0] === '1') return `+${d}`;
+  return `+${d}`;
+}
+function fmtPhone(p) {
+  const m = /^\+1(\d{3})(\d{3})(\d{4})$/.exec(toE164(p));
+  return m ? `(${m[1]}) ${m[2]}-${m[3]}` : String(p || '');
+}
+const isAndroid = () => /Android/i.test(navigator.userAgent);
+const isPhone = () => /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+function callHref(p) {
+  const e = toE164(p);
+  if (!e) return '';
+  // on a computer (like your Chromebook) calls go through Google Voice on the web
+  if (!isPhone() && S().textApp !== 'sms') return `https://voice.google.com/u/0/calls?a=nc,${encodeURIComponent(e)}`;
+  return `tel:${e}`;
+}
+function textBtn(label, phone, body, cls = 'btn-quiet', name = '', ic = 'text') {
+  if (!digits(phone)) return `<span class="btn btn-sm ${cls} is-disabled">${icon(ic)}${esc(label)}</span>`;
+  return `<button type="button" class="btn btn-sm ${cls}" data-act="text" data-phone="${esc(phone)}" data-body="${esc(body)}" data-name="${esc(name || '')}">${icon(ic)}${esc(label)}</button>`;
+}
+async function copyText(t) {
+  try { await navigator.clipboard.writeText(t); return true; } catch { /* fall back below */ }
+  const ta = document.createElement('textarea');
+  ta.value = t; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.opacity = '0';
+  document.body.appendChild(ta); ta.select();
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch { ok = false; }
+  ta.remove();
+  return ok;
+}
+function openGoogleVoice(phone, body) {
+  const web = 'https://voice.google.com/u/0/messages';
+  if (isAndroid()) {
+    // opens the Google Voice app to this number; falls back to the website if the app isn't installed
+    location.href = `intent:${toE164(phone)}#Intent;scheme=smsto;action=android.intent.action.SENDTO;package=com.google.android.apps.googlevoice;S.sms_body=${encodeURIComponent(body)};S.browser_fallback_url=${encodeURIComponent(web)};end`;
+  } else {
+    window.open(web, '_blank', 'noopener');
+  }
+}
+function sendText({ phone, body, name = '', email = '', subject = '', note = '' }) {
+  const hasPhone = !!digits(phone);
+  if (hasPhone && S().textApp === 'sms') { location.href = smsHref(phone, body); return; }
+  const d = sheet();
+  const hasLink = /https?:\/\//.test(body);
+  d.innerHTML = `<form class="sheet">
+    <div class="sheet-head"><h2 id="sheet-title">${hasPhone ? 'Text' : 'Send to'} ${esc(name || fmtPhone(phone) || 'client')}</h2><button type="button" class="icon-btn" data-close aria-label="Close">${icon('close')}</button></div>
+    <div class="sheet-body">
+      <div class="field"><label for="tx-body">Message</label><textarea id="tx-body" rows="6">${esc(body)}</textarea></div>
+      ${hasPhone ? `<p class="tx-to">To <b>${esc(fmtPhone(phone))}</b> <button type="button" class="linkish" data-copy-num>Copy number</button></p>` : '<p class="hint">No phone number on file. Email it or copy it.</p>'}
+      ${note ? `<p class="hint">${esc(note)}</p>` : ''}
+      ${hasPhone && hasLink ? '<p class="hint">Google Voice sometimes blocks texts that have links in them. If it won’t send, use Email or your phone’s messages app.</p>' : ''}
+      ${hasPhone ? `<p class="hint">${isAndroid() ? 'Google Voice opens to this number. If the message isn’t filled in, press and hold the message box and tap Paste.' : 'Google Voice opens in a new tab. Start a message to this number, then paste.'}</p>` : ''}
+    </div>
+    <div class="sheet-foot" style="flex-wrap:wrap">
+      ${hasPhone ? '<a class="btn btn-quiet btn-sm" data-sms href="#">Messages app</a>' : ''}
+      ${email ? '<a class="btn btn-quiet btn-sm" data-mail href="#">Email</a>' : ''}
+      <span class="spacer"></span>
+      ${hasPhone ? `<button type="submit" class="btn btn-leaf">${icon('text')}Copy and open Google Voice</button>` : '<button type="submit" class="btn btn-leaf">Copy message</button>'}
+    </div></form>`;
+  const ta = d.querySelector('#tx-body');
+  d.querySelector('[data-close]').addEventListener('click', () => d.close());
+  if (hasPhone) {
+    d.querySelector('[data-copy-num]').addEventListener('click', async () => toast((await copyText(fmtPhone(phone))) ? 'Number copied' : 'Couldn’t copy'));
+    d.querySelector('[data-sms]').addEventListener('click', (e) => { e.preventDefault(); location.href = smsHref(phone, ta.value); d.close(); });
+  }
+  if (email) d.querySelector('[data-mail]').addEventListener('click', (e) => { e.preventDefault(); location.href = `mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent(subject || biz())}&body=${encodeURIComponent(ta.value)}`; d.close(); });
+  d.querySelector('form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const ok = await copyText(ta.value);
+    if (hasPhone) openGoogleVoice(phone, ta.value);
+    d.close();
+    toast(ok ? (hasPhone ? 'Message copied. Paste it in Google Voice.' : 'Message copied') : 'Couldn’t copy the message. Copy it by hand.');
+  });
+  if (!d.open) d.showModal();
+}
+
+/* ---------- Stripe (through the payments helper) ---------- */
+const payments = {
+  on: () => state.mode === 'demo' || !!String(S().stripeUrl || '').trim(),
+  async call(path, body = {}, urlOverride) {
+    if (state.mode === 'demo') return demoPay(path, body);
+    const base = String(urlOverride || S().stripeUrl || '').trim().replace(/\/+$/, '');
+    if (!base) throw new Error('Connect Stripe in Settings first.');
+    const token = await store.getToken();
+    let res;
+    try {
+      res = await fetch(base + path, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(body) });
+    } catch {
+      throw new Error('Couldn’t reach the payments helper. Check its address in Settings.');
+    }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.error) { const e = new Error(data.error || `Payments helper error (${res.status})`); e.code = data.code; throw e; }
+    return data;
+  }
+};
+const demoCards = {};
+async function demoPay(path, body) {
+  await new Promise((r) => setTimeout(r, 300));
+  const now = Date.now();
+  if (path === '/health') return { ok: true, mode: 'test' };
+  if (path === '/setup-link' || path === '/pay-link') {
+    const customerId = body.customerId || `cus_demo_${String(body.clientId || now).slice(0, 8)}`;
+    demoCards[customerId] = { id: 'pm_demo', brand: 'visa', last4: '4242', expMonth: 12, expYear: 2030 };
+    return { ok: true, customerId, url: `https://checkout.stripe.com/c/pay/cs_test_demo${now}`, sessionId: `cs_test_demo${now}` };
+  }
+  if (path === '/card') {
+    const known = state.clients.find((c) => c.stripeCustomerId === body.customerId && c.card);
+    return { ok: true, card: demoCards[body.customerId] || (known ? known.card : null) };
+  }
+  if (path === '/charge') return { ok: true, status: 'succeeded', id: `pi_demo${now}`, amountCents: body.amountCents };
+  if (path === '/session') return { ok: true, status: 'complete', paymentStatus: 'paid', paymentIntent: `pi_demo${now}` };
+  throw new Error('Unknown request');
+}
+function cardLabel(card) {
+  if (!card) return '';
+  const b = String(card.brand || 'card');
+  const name = { visa: 'Visa', mastercard: 'Mastercard', amex: 'Amex', discover: 'Discover' }[b] || (b[0].toUpperCase() + b.slice(1));
+  return `${name} ending ${card.last4}`;
+}
+const charging = new Set();
+
+async function sendCardLink(clientId) {
+  const c = byId('clients', clientId);
+  if (!c) return;
+  if (!payments.on()) { toast('Connect Stripe in Settings first'); return; }
+  toast('Making a secure card link…');
+  try {
+    const r = await payments.call('/setup-link', { clientId: c.id, name: c.name, email: c.email || '', phone: toE164(c.phone), customerId: c.stripeCustomerId || '' });
+    if (r.customerId && r.customerId !== c.stripeCustomerId) store.update('clients', c.id, { stripeCustomerId: r.customerId });
+    sendText({
+      phone: c.phone, name: c.name, email: c.email, subject: `Save your card for ${biz()}`,
+      body: `Hi ${firstName(c.name)}, this is ${bizDot()} To hold your booking, please save a card here. You won’t be charged until your clean is finished. ${r.url}`,
+      note: 'The link works for 24 hours. After they save a card, open their page and tap Check for card.'
+    });
+  } catch (err) { toast(err.message); }
+}
+async function checkCard(clientId, quiet) {
+  const c = byId('clients', clientId);
+  if (!c || !c.stripeCustomerId) { if (!quiet) toast('Send them a card link first'); return null; }
+  try {
+    const r = await payments.call('/card', { customerId: c.stripeCustomerId });
+    if (r.card) {
+      if (!c.card || c.card.id !== r.card.id || c.card.last4 !== r.card.last4) store.update('clients', c.id, { card: r.card, cardOnFile: true });
+      if (!quiet) toast(`${cardLabel(r.card)} is on file`);
+    } else if (!quiet) toast('No card saved yet');
+    return r.card || null;
+  } catch (err) { if (!quiet) toast(err.message); return null; }
+}
+function chargeJob(jobId) {
+  const j = byId('jobs', jobId);
+  if (!j) return;
+  const c = clientOf(j);
+  const amt = charged(j);
+  if (j.paid === 'Paid') { toast('This job is already paid'); return; }
+  if (amt < 0.5) { toast('Nothing to charge for this job'); return; }
+  if (!c || !c.stripeCustomerId || !c.card) { toast('No card on file. Send a payment link instead.', { label: 'Send link', fn: () => sendPayLink(j.id) }); return; }
+  openConfirm(`Charge ${c.name}`, `Charge <b>${$$(amt)}</b> to ${esc(cardLabel(c.card))} for the ${esc(String(j.service || 'cleaning').toLowerCase())} on ${esc(fmtShort(j.date))}?`, `Charge ${$$(amt)}`, async () => {
+    if (charging.has(j.id)) return;
+    charging.add(j.id);
+    toast('Charging…');
+    try {
+      const r = await payments.call('/charge', { customerId: c.stripeCustomerId, clientId: c.id, jobId: j.id, amountCents: Math.round(amt * 100), description: `${j.service || 'Cleaning'} on ${fmtShort(j.date)} for ${c.name}` });
+      if (r.ok) {
+        store.update('jobs', j.id, { paid: 'Paid', paidBy: 'card', stripePaymentId: r.id, paidAt: Date.now() });
+        toast(`Charged ${$$(amt)} to ${cardLabel(c.card)}`);
+      } else {
+        toast(`Stripe says the charge is ${r.status}. Check your Stripe dashboard.`);
+      }
+    } catch (err) {
+      toast(err.message, { label: 'Send link', fn: () => sendPayLink(j.id) });
+    } finally { charging.delete(j.id); }
+  });
+}
+async function sendPayLink(jobId) {
+  const j = byId('jobs', jobId);
+  if (!j) return;
+  const c = clientOf(j) || {};
+  const amt = charged(j);
+  if (!payments.on()) { toast('Connect Stripe in Settings first'); return; }
+  if (amt < 0.5) { toast('Nothing to charge for this job'); return; }
+  toast('Making a payment link…');
+  try {
+    const r = await payments.call('/pay-link', { customerId: c.stripeCustomerId || '', clientId: c.id || '', jobId: j.id, amountCents: Math.round(amt * 100), description: `${j.service || 'House cleaning'} on ${fmtShort(j.date)}`, name: c.name || '', email: c.email || '', phone: toE164(c.phone) });
+    store.update('jobs', j.id, { stripeSessionId: r.sessionId });
+    if (c.id && r.customerId && r.customerId !== c.stripeCustomerId) store.update('clients', c.id, { stripeCustomerId: r.customerId });
+    sendText({
+      phone: c.phone, name: c.name, email: c.email, subject: `Your ${biz()} payment link`,
+      body: `Hi ${firstName(c.name)}, this is ${bizDot()} Thanks for letting us clean your home! Here’s the secure link to pay ${$$(amt)} for your clean on ${fmtShort(j.date)}: ${r.url}`,
+      note: 'The link works for 24 hours. Their card is saved for next time when they pay. Open the job and tap Check payment afterward.'
+    });
+  } catch (err) { toast(err.message); }
+}
+async function checkPayment(jobId) {
+  const j = byId('jobs', jobId);
+  if (!j || !j.stripeSessionId) { toast('No payment link was sent for this job'); return; }
+  try {
+    const r = await payments.call('/session', { sessionId: j.stripeSessionId });
+    if (r.paymentStatus === 'paid') {
+      store.update('jobs', j.id, { paid: 'Paid', paidBy: 'link', stripePaymentId: r.paymentIntent || '', paidAt: Date.now() });
+      toast('Payment received');
+      if (j.clientId) checkCard(j.clientId, true);
+    } else toast('Not paid yet');
+  } catch (err) { toast(err.message); }
+}
+function payButtons(j, small = true) {
+  if (!payments.on() || j.paid === 'Paid' || charged(j) < 0.5 || !(j.status === 'Completed' || j.status === 'Late cancel')) return '';
+  const c = clientOf(j);
+  const sz = small ? ' btn-sm' : '';
+  return [
+    c && c.card ? `<button type="button" class="btn${sz} btn-leaf" data-act="charge-job" data-id="${esc(j.id)}">${icon('money')}Charge ${$$(charged(j))}</button>` : '',
+    `<button type="button" class="btn${sz} btn-quiet" data-act="pay-link" data-id="${esc(j.id)}">Payment link</button>`,
+    j.stripeSessionId ? `<button type="button" class="btn${sz} btn-quiet" data-act="check-pay" data-id="${esc(j.id)}">Check payment</button>` : ''
+  ].join('');
+}
 function emptyBox(text, btn = '') { return `<div class="empty">${esc(text)}${btn ? `<div>${btn}</div>` : ''}</div>`; }
 
 function jobRow(j, opts = {}) {
@@ -501,7 +752,7 @@ function needsYou() {
     items.push({ tone: 'amber', ic: 'broom', pri: 2, title: `${clientName(j)} needs a cleaner`, sub: `${relDay(j.date)}${j.time ? ` at ${fmtTime(j.time)}` : ''}`, act: `data-act="edit-job" data-id="${esc(j.id)}"` });
   });
   state.jobs.filter((j) => j.status === 'Completed' && (j.paid || 'Unpaid') === 'Unpaid').sort(sortJobs).forEach((j) => {
-    items.push({ tone: 'red', ic: 'money', pri: 2, title: `${clientName(j)} hasn’t paid ${$$(charged(j))}`, sub: `Clean on ${fmtShort(j.date)}. Charge the card on file.`, btn: `<button class="btn btn-sm btn-quiet" data-act="mark-paid" data-id="${esc(j.id)}">Mark paid</button>`, act: `data-act="edit-job" data-id="${esc(j.id)}"` });
+    items.push({ tone: 'red', ic: 'money', pri: 2, title: `${clientName(j)} hasn’t paid ${$$(charged(j))}`, sub: `Clean on ${fmtShort(j.date)}. Charge the card on file.`, btn: payments.on() && clientOf(j)?.card ? `<button class="btn btn-sm btn-leaf" data-act="charge-job" data-id="${esc(j.id)}">Charge</button>` : `<button class="btn btn-sm btn-quiet" data-act="mark-paid" data-id="${esc(j.id)}">Mark paid</button>`, act: `data-act="edit-job" data-id="${esc(j.id)}"` });
   });
   state.clients.forEach((c) => {
     const st = clientStats(c);
@@ -543,8 +794,8 @@ VIEWS.today = () => {
         <div class="stop-head" data-act="edit-job" data-id="${esc(j.id)}"><span class="stop-time">${esc(j.time ? fmtTime(j.time) : 'Any time')}</span><span class="stop-name">${esc(c?.name || 'Unknown client')}</span>${statusPill(j)}</div>
         <div class="stop-meta" data-act="edit-job" data-id="${esc(j.id)}">${esc(j.service || '')}${cl ? ` with ${esc(cl.name)}` : (isOff(j) ? '' : ' <span class="warn">No cleaner assigned</span>')}<br>${esc(fullAddr(c))}</div>
         <div class="stop-acts">
-          ${actBtn('Call', 'phone', telHref(c?.phone))}
-          ${actBtn('Text', 'text', smsHref(c?.phone, `Hi ${firstName(c?.name)}, `))}
+          ${actBtn('Call', 'phone', callHref(c?.phone))}
+          ${textBtn('Text', c?.phone, `Hi ${firstName(c?.name)}, `, 'btn-quiet', c?.name)}
           ${actBtn('Map', 'map', mapHref(fullAddr(c)))}
           ${done ? `<button class="btn btn-sm btn-quiet" data-act="edit-job" data-id="${esc(j.id)}">${icon('check')}Done</button>` : (isOff(j) ? '<span></span>' : `<button class="btn btn-sm btn-leaf" data-act="job-done" data-id="${esc(j.id)}">${icon('check')}Done</button>`)}
         </div>
@@ -556,7 +807,7 @@ VIEWS.today = () => {
     return `<li><div class="row stack">
       <div class="main-col tap" data-act="edit-job" data-id="${esc(j.id)}" style="cursor:pointer"><div class="title">${esc(j.time ? fmtTime(j.time) : 'Any time')}, ${esc(c?.name || 'Unknown client')}</div>
       <div class="sub">${cl ? esc(cl.name) : '<span class="pill amber">No cleaner</span>'}</div></div>
-      <div class="acts">${actBtn('Remind', 'text', smsHref(c?.phone, reminderText(j)))}${cl ? actBtn('Cleaner', 'broom', smsHref(cl.phone, cleanerText(j))) : ''}</div>
+      <div class="acts">${textBtn('Remind', c?.phone, reminderText(j), 'btn-quiet', c?.name)}${cl ? textBtn('Cleaner', cl.phone, cleanerText(j), 'btn-quiet', cl.name, 'broom') : ''}</div>
     </div></li>`;
   }).join('');
 
@@ -706,8 +957,8 @@ VIEWS.client = (id) => {
     action: `<button class="btn btn-quiet btn-sm" data-act="edit-client" data-id="${esc(c.id)}">Edit</button>`,
     body: `<a class="back" href="#/clients">${icon('left')}Clients</a>
       <div class="contact-acts">
-        ${actBtn('Call', 'phone', telHref(c.phone))}
-        ${actBtn('Text', 'text', smsHref(c.phone, `Hi ${firstName(c.name)}, `))}
+        ${actBtn('Call', 'phone', callHref(c.phone))}
+        ${textBtn('Text', c.phone, `Hi ${firstName(c.name)}, `, 'btn-quiet', c.name)}
         ${actBtn('Map', 'map', mapHref(fullAddr(c)))}
         <button class="btn btn-sm btn-leaf" data-act="new-job" data-client="${esc(c.id)}">${icon('plus')}Job</button>
       </div>
@@ -717,6 +968,14 @@ VIEWS.client = (id) => {
         <div><dt>Lifetime revenue</dt><dd>${$$(st.revenue)}</dd></div>
         <div><dt>Review</dt><dd>${esc(c.review || 'Not asked')}${st.done.length && (c.review || 'Not asked') !== 'Left review' ? ` <button class="linkish" data-act="ask-review" data-id="${esc(c.id)}">Ask</button>` : ''}</dd></div>
       </div></div>
+      <h2 class="sec">Card on file</h2>
+      <div class="panel pad card-panel">
+        ${c.card ? `<div><b>${esc(cardLabel(c.card))}</b> <span class="muted">expires ${esc(c.card.expMonth)}/${esc(String(c.card.expYear).slice(-2))}</span></div>`
+          : `<div class="muted">${c.stripeCustomerId ? 'Card link sent. No card saved yet.' : 'No card saved in Stripe yet.'}</div>`}
+        <div class="btn-row" style="margin-top:10px">${payments.on()
+          ? `<button class="btn btn-sm ${c.card ? 'btn-quiet' : 'btn-leaf'}" data-act="card-link" data-id="${esc(c.id)}">${c.card ? 'Send a new card link' : 'Text a card link'}</button>${c.stripeCustomerId ? `<button class="btn btn-sm btn-quiet" data-act="card-check" data-id="${esc(c.id)}">Check for card</button>` : ''}`
+          : '<a class="linkish" href="#/settings">Connect Stripe in Settings</a> to save cards and charge them here.'}</div>
+      </div>
       <h2 class="sec">Details</h2>
       <div class="panel"><dl class="kv kv-list" style="margin:0">
         ${kv('Phone', c.phone)}${kv('Email', c.email)}
@@ -728,9 +987,14 @@ VIEWS.client = (id) => {
         ${kv('Status', c.status || 'Active')}${kv('Notes', c.notes, true)}
       </dl></div>
       <h2 class="sec">Jobs <span class="count">${st.jobs.length || ''}</span></h2>
-      <div class="panel">${past.length ? `<ul class="rows">${past.map((j) => jobRow(j, { dateCol: true })).join('')}</ul>` : emptyBox('No jobs yet.', `<button class="btn btn-leaf btn-sm" data-act="new-job" data-client="${esc(c.id)}">${icon('plus')}Add the first job</button>`)}</div>`
+      <div class="panel">${past.length ? `<ul class="rows">${past.map((j) => jobRow(j, { dateCol: true })).join('')}</ul>` : emptyBox('No jobs yet.', `<button class="btn btn-leaf btn-sm" data-act="new-job" data-client="${esc(c.id)}">${icon('plus')}Add the first job</button>`)}</div>`,
+    after: () => {
+      // if a card link went out, quietly look for the saved card once per visit
+      if (payments.on() && c.stripeCustomerId && !c.card && !cardChecked.has(c.id)) { cardChecked.add(c.id); checkCard(c.id, true); }
+    }
   };
 };
+const cardChecked = new Set();
 
 VIEWS.more = () => {
   const links = [
@@ -763,7 +1027,7 @@ VIEWS.cleaners = () => {
         <div class="main-col tap" data-act="edit-cleaner" data-id="${esc(c.id)}" style="cursor:pointer"><div class="title">${esc(c.name)} ${c.status && c.status !== 'Active' ? `<span class="pill">${esc(c.status)}</span>` : ''}</div>
           <div class="sub">${esc(pay)}, ${week} job${week === 1 ? '' : 's'} this week${!c.paperwork ? ', paperwork missing' : ''}</div></div>
         <div class="end-col">${o.amount > 0 ? `<span class="amt">${$$(o.amount)} owed</span><button class="btn btn-sm btn-quiet" data-act="pay-cleaner" data-id="${esc(c.id)}">Mark paid</button>` : '<span class="sub">Paid up</span>'}</div>
-        <div class="acts">${actBtn('Text', 'text', smsHref(c.phone, `Hi ${firstName(c.name)}, `))}</div>
+        <div class="acts">${textBtn('Text', c.phone, `Hi ${firstName(c.name)}, `, 'btn-quiet', c.name)}</div>
       </div></li>`;
     }).join('')}</ul>` : emptyBox('Add your cleaners so you can assign them to jobs and track what you owe them.', addBtn('Add a cleaner', 'new-cleaner'))}</div>`
   };
@@ -831,8 +1095,90 @@ VIEWS.reports = () => {
   };
 };
 
+/* ---------- pricing (matches freshlinecleaningco.com/pricing) ---------- */
+const sizesSorted = () => (S().pricing.sizes || []).slice().sort((a, b) => num(a.beds) - num(b.beds));
+function serviceKey(name) {
+  const s = S().services.find((x) => x.name === name);
+  if (s && s.key) return s.key;
+  return /deep/i.test(name || '') ? 'deep' : /move/i.test(name || '') ? 'move' : 'standard';
+}
+const serviceName = (key) => (S().services.find((s) => s.key === key) || {}).name || key;
+function sizeRow(beds) {
+  const rows = sizesSorted();
+  const b = Math.max(0, Math.floor(num(beds)));
+  return rows.filter((r) => num(r.beds) <= b).pop() || rows[0] || {};
+}
+const roundPrice = (n) => { const r = num(S().pricing.roundTo) || 1; return Math.round(n / r) * r; };
+const homeLabel = (beds) => (Math.floor(num(beds)) <= 0 ? 'studio' : `${Math.floor(num(beds))} bedroom`);
+function cleaningPrice(beds, baths, service, frequency) {
+  const p = S().pricing;
+  const key = serviceKey(service);
+  const row = sizeRow(beds);
+  const base = num(row[key]);
+  const extraBaths = Math.max(0, num(baths) - num(row.baths));
+  const extra = extraBaths * num((p.extraBath || {})[key]);
+  const disc = key === 'standard' ? num(freqOf(frequency)?.discount) : 0;
+  return { key, row, base, extraBaths, extra, disc, cleaning: (base + extra) * (1 - disc) };
+}
+function priceFor({ beds, baths, service, frequency, addons = 0 }) {
+  const c = cleaningPrice(beds, baths, service, frequency);
+  return Math.max(num(S().pricing.minimum), roundPrice(c.cleaning + num(addons)));
+}
+function calcQuote(q) {
+  const c = cleaningPrice(q.beds, q.baths, q.service, q.frequency);
+  const addons = sum(Object.entries(q.addons || {}), ([i, n]) => num(S().addons[i]?.price) * num(n));
+  const min = num(S().pricing.minimum);
+  const raw = roundPrice(c.cleaning + addons);
+  const perVisit = Math.max(min, raw);
+  const recurring = c.key === 'standard' && num(freqOf(q.frequency)?.days) > 0;
+  const deepFirst = q.firstDeep && c.key !== 'deep' ? priceFor({ beds: q.beds, baths: q.baths, service: serviceName('deep'), frequency: '', addons }) : null;
+  const first = roundPrice((deepFirst ?? perVisit) * (1 - num(q.firstPct) / 100));
+  const pay = round2(perVisit * num(S().defaultPayPct));
+  const fee = round2(perVisit * num(S().cardPct) + num(S().cardFixed));
+  return { ...c, addons, min, minApplied: raw < min, perVisit, recurring, deepFirst, first, pay, fee, profit: round2(perVisit - pay - fee) };
+}
+function quoteText(q, r) {
+  let s = `Hi ${firstName(q.name)}! Thanks for reaching out to ${biz()}! Your ${String(q.service || 'cleaning').toLowerCase()} for a ${homeLabel(q.beds)}, ${num(q.baths)} bath home is ${usd0.format(r.perVisit)}`;
+  if (r.recurring) s += ` per visit (${String(q.frequency).toLowerCase()})`;
+  s += '.';
+  if (r.deepFirst) s += ` We start with a one-time deep clean for ${usd0.format(r.first)}, then your regular price after that.`;
+  else if (r.first < r.perVisit) s += ` Your first visit is just ${usd0.format(r.first)}.`;
+  return `${s} All supplies are included. Want me to get you on the schedule?`;
+}
+function quoteResult(q) {
+  const r = calcQuote(q);
+  const msg = quoteText(q, r);
+  const lines = [
+    [`${r.row.label || ''}, ${serviceName(r.key).toLowerCase()} (${num(r.row.baths)} bath${num(r.row.baths) === 1 ? '' : 's'} included)`, $$(r.base)],
+    r.extraBaths ? [`${r.extraBaths} extra bath${r.extraBaths === 1 ? '' : 's'}`, $$(r.extra)] : null,
+    r.disc ? [`${q.frequency} discount (${pct(r.disc)})`, `-${$$((r.base + r.extra) * r.disc)}`] : null,
+    r.addons ? ['Add-ons', $$(r.addons)] : null,
+    r.minApplied ? ['Raised to the visit minimum', $$(r.min)] : null
+  ].filter(Boolean);
+  const freqDays = num(freqOf(q.frequency)?.days);
+  return `<div class="muted">${r.recurring ? 'Price per visit' : 'Price'}</div>
+    <div class="price-big">${usd0.format(r.perVisit)}</div>
+    ${r.first !== r.perVisit ? `<div style="margin-top:6px">${r.deepFirst ? 'First visit (deep clean)' : 'First visit'} <b>${usd0.format(r.first)}</b></div>` : ''}
+    ${freqDays > 0 && r.key !== 'standard' ? '<p class="hint" style="margin:6px 0 0">Recurring discounts apply to standard cleaning only.</p>' : ''}
+    <table class="qlines">${lines.map(([a, b]) => `<tr><td>${esc(a)}</td><td>${b}</td></tr>`).join('')}</table>
+    <div class="calc" style="grid-template-columns:repeat(3,1fr)">
+      <div><span>Cleaner pay</span><b>${$$(r.pay)}</b></div>
+      <div><span>Card fee</span><b>${$$(r.fee)}</b></div>
+      <div><span>Your profit</span><b>${$$(r.profit)}</b></div>
+    </div>
+    <div class="msg-box" id="quote-msg">${esc(msg)}</div>
+    <div class="btn-row">
+      ${textBtn('Text quote', q.phone, msg, 'btn-leaf', q.name)}
+      <button class="btn btn-sm btn-quiet" data-act="copy" data-src="#quote-msg">Copy text</button>
+      <button class="btn btn-sm btn-quiet" data-act="quote-to-lead">Save as lead</button>
+    </div>
+    <p class="muted" style="font-size:.85rem;margin:12px 0 0">Prices come from your price list in Settings, the same as your website. Estimates use your default cleaner pay of ${pct(S().defaultPayPct)}.</p>`;
+}
+
 VIEWS.quote = () => {
-  const q = state.quote || (state.quote = { name: '', phone: '', beds: 3, baths: 2, sqft: '', service: S().services[0]?.name || '', frequency: S().frequencies[0]?.name || '', firstPct: 0, addons: {} });
+  const sizes = sizesSorted();
+  const q = state.quote || (state.quote = { name: '', phone: '', beds: 3, baths: 2, service: S().services[0]?.name || '', frequency: S().frequencies[0]?.name || '', firstPct: 0, firstDeep: false, addons: {} });
+  const bathOpts = [1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6];
   return {
     title: 'Quote calculator',
     body: `<div class="quote-grid">
@@ -840,14 +1186,14 @@ VIEWS.quote = () => {
         <div class="fields">
           <div class="field half"><label for="q-name">Customer name</label><input id="q-name" name="name" value="${esc(q.name)}"></div>
           <div class="field half"><label for="q-phone">Phone</label><input id="q-phone" name="phone" type="tel" value="${esc(q.phone)}"></div>
-          <div class="field half"><label for="q-beds">Bedrooms</label><input id="q-beds" name="beds" type="number" inputmode="decimal" min="0" step="1" value="${esc(q.beds)}"></div>
-          <div class="field half"><label for="q-baths">Bathrooms</label><input id="q-baths" name="baths" type="number" inputmode="decimal" min="0" step="0.5" value="${esc(q.baths)}"></div>
-          <div class="field half"><label for="q-sqft">Square feet</label><input id="q-sqft" name="sqft" type="number" inputmode="numeric" min="0" step="50" value="${esc(q.sqft)}"></div>
-          <div class="field half"><label for="q-first">First-visit discount</label><div class="affix post"><input id="q-first" name="firstPct" type="number" inputmode="decimal" min="0" max="100" step="1" value="${esc(q.firstPct)}"><span>%</span></div></div>
+          <div class="field half"><label for="q-beds">Home size</label><select id="q-beds" name="beds">${sizes.map((r) => `<option value="${num(r.beds)}"${num(q.beds) === num(r.beds) ? ' selected' : ''}>${esc(r.label)}</option>`).join('')}</select></div>
+          <div class="field half"><label for="q-baths">Bathrooms</label><select id="q-baths" name="baths">${bathOpts.map((b) => `<option value="${b}"${num(q.baths) === b ? ' selected' : ''}>${b}</option>`).join('')}</select></div>
           <div class="field half"><label for="q-service">Service</label><select id="q-service" name="service">${S().services.map((s) => `<option${s.name === q.service ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}</select></div>
           <div class="field half"><label for="q-freq">How often</label><select id="q-freq" name="frequency">${S().frequencies.map((f) => `<option${f.name === q.frequency ? ' selected' : ''}>${esc(f.name)}</option>`).join('')}</select></div>
-          <div class="form-sec">Add-ons</div>
-          <div class="field addon-list">${S().addons.map((a, i) => `<label><input type="checkbox" name="addon" value="${i}"${q.addons[i] ? ' checked' : ''}> ${esc(a.name)} <span class="p">${$$(num(a.price))}</span></label>`).join('')}</div>
+          <div class="field half"><label for="q-first">First-visit discount</label><div class="affix post"><input id="q-first" name="firstPct" type="number" inputmode="decimal" min="0" max="100" step="1" value="${esc(q.firstPct)}"><span>%</span></div></div>
+          <div class="field half" style="align-self:end"><label class="toggle"><input type="checkbox" name="firstDeep"${q.firstDeep ? ' checked' : ''}> First visit is a deep clean</label></div>
+          <div class="form-sec">Add-ons <span class="muted" style="font-family:var(--body);font-weight:400;font-size:.85rem">enter how many</span></div>
+          <div class="field addon-list">${S().addons.map((a, i) => `<label class="addon"><span class="an">${esc(a.name)}<small>${$$(num(a.price))}${a.unit ? ` per ${esc(a.unit)}` : ''}</small></span><input type="number" inputmode="numeric" min="0" step="1" name="addon-${i}" value="${q.addons[i] || ''}" placeholder="0" aria-label="How many: ${esc(a.name)}"></label>`).join('')}</div>
         </div>
       </form>
       <div class="panel pad" id="quote-out"></div>
@@ -856,64 +1202,29 @@ VIEWS.quote = () => {
       const form = $('#quote-form');
       const upd = () => {
         const fd = new FormData(form);
-        Object.assign(q, { name: fd.get('name'), phone: fd.get('phone'), beds: fd.get('beds'), baths: fd.get('baths'), sqft: fd.get('sqft'), service: fd.get('service'), frequency: fd.get('frequency'), firstPct: fd.get('firstPct') });
-        q.addons = {}; fd.getAll('addon').forEach((i) => { q.addons[i] = true; });
+        Object.assign(q, { name: fd.get('name'), phone: fd.get('phone'), beds: num(fd.get('beds')), baths: num(fd.get('baths')), service: fd.get('service'), frequency: fd.get('frequency'), firstPct: fd.get('firstPct'), firstDeep: !!fd.get('firstDeep') });
+        q.addons = {};
+        S().addons.forEach((a, i) => { const v = num(fd.get(`addon-${i}`)); if (v > 0) q.addons[i] = v; });
         $('#quote-out').innerHTML = quoteResult(q);
       };
       form.addEventListener('input', upd);
-      form.addEventListener('change', upd);
       upd();
     }
   };
 };
 
-function calcQuote(q) {
-  const p = S().pricing;
-  const home = num(p.base) + num(q.beds) * num(p.bed) + num(q.baths) * num(p.bath) + Math.ceil(Math.max(0, num(q.sqft) - num(p.sqftIncluded)) / 100) * num(p.sqftRate);
-  const mult = num(serviceOf(q.service)?.mult || 1);
-  const addons = sum(Object.keys(q.addons || {}), (i) => S().addons[i]?.price);
-  const disc = num(freqOf(q.frequency)?.discount);
-  const r = num(p.roundTo) || 1;
-  const perVisit = Math.round(((home * mult + addons) * (1 - disc)) / r) * r;
-  const first = Math.round((perVisit * (1 - num(q.firstPct) / 100)) / r) * r;
-  const pay = round2(perVisit * num(S().defaultPayPct));
-  const fee = round2(perVisit * num(S().cardPct) + num(S().cardFixed));
-  return { home, mult, addons, disc, perVisit, first, pay, fee, profit: round2(perVisit - pay - fee) };
-}
-function quoteText(q, r) {
-  const recurring = q.frequency && num(freqOf(q.frequency)?.days) > 0;
-  return `Hi ${firstName(q.name)}! Thanks for reaching out to ${biz()}! Your ${String(q.service || 'cleaning').toLowerCase()} for a ${num(q.beds)} bed, ${num(q.baths)} bath home is ${usd0.format(r.perVisit)}${recurring ? ` per visit (${String(q.frequency).toLowerCase()})` : ''}${r.first < r.perVisit ? `, and your first visit is just ${usd0.format(r.first)}` : ''}. All supplies are included. Want me to get you on the schedule?`;
-}
-function quoteResult(q) {
-  const r = calcQuote(q);
-  const msg = quoteText(q, r);
-  return `<div class="muted">Price per visit</div>
-    <div class="price-big">${usd0.format(r.perVisit)}</div>
-    ${r.first < r.perVisit ? `<div style="margin-top:6px">First visit <b>${usd0.format(r.first)}</b></div>` : ''}
-    <div class="calc" style="grid-template-columns:repeat(3,1fr)">
-      <div><span>Cleaner pay</span><b>${$$(r.pay)}</b></div>
-      <div><span>Card fee</span><b>${$$(r.fee)}</b></div>
-      <div><span>Your profit</span><b>${$$(r.profit)}</b></div>
-    </div>
-    <div class="msg-box" id="quote-msg">${esc(msg)}</div>
-    <div class="btn-row">
-      ${actBtn('Text quote', 'text', smsHref(q.phone, msg), 'btn-leaf')}
-      <button class="btn btn-sm btn-quiet" data-act="copy" data-src="#quote-msg">Copy text</button>
-      <button class="btn btn-sm btn-quiet" data-act="quote-to-lead">Save as lead</button>
-    </div>
-    <p class="muted" style="font-size:.85rem;margin:12px 0 0">Prices come from Settings. Estimates use your default cleaner pay of ${pct(S().defaultPayPct)}.</p>`;
-}
-
 VIEWS.settings = () => {
   const s = S();
+  const p = s.pricing;
   const field = (k, label, val, type = 'text', extra = '') => `<div class="field half"><label for="s-${k}">${label}</label>${type === 'money'
     ? `<div class="affix pre"><span>$</span><input id="s-${k}" name="${k}" type="number" inputmode="decimal" step="0.01" min="0" value="${esc(val)}"${extra}></div>`
     : type === 'pct' ? `<div class="affix post"><input id="s-${k}" name="${k}" type="number" inputmode="decimal" step="0.1" min="0" value="${esc(round2(num(val) * 100))}"${extra}><span>%</span></div>`
       : `<input id="s-${k}" name="${k}" type="${type}" value="${esc(val)}"${extra}>`}</div>`;
-  const table = (key, cols, rows) => `<div class="field"><table class="ed-table" data-table="${key}">
+  const table = (key, cols, rows) => `<div class="field table-wrap"><table class="ed-table" data-table="${key}">
       <thead><tr>${cols.map((c) => `<th>${c.l}</th>`).join('')}<th class="x"></th></tr></thead>
-      <tbody>${rows.map((r) => `<tr>${cols.map((c) => `<td><input data-k="${c.k}" data-t="${c.t || 'text'}" type="${c.t === 'text' || !c.t ? 'text' : 'number'}" step="any" value="${esc(c.t === 'pct' ? round2(num(r[c.k]) * 100) : (typeof r === 'string' ? r : r[c.k]))}" aria-label="${c.l}"></td>`).join('')}<td class="x"><button type="button" data-act="row-del" aria-label="Remove row">×</button></td></tr>`).join('')}</tbody>
+      <tbody>${rows.map((r) => `<tr>${cols.map((c) => `<td${c.w ? ` style="min-width:${c.w}px"` : ''}><input data-k="${c.k}" data-t="${c.t || 'text'}" type="${c.t === 'text' || !c.t ? 'text' : 'number'}" step="any" inputmode="${c.t && c.t !== 'text' ? 'decimal' : 'text'}" value="${esc(c.t === 'pct' ? round2(num(r[c.k]) * 100) : r[c.k])}" aria-label="${c.l}"></td>`).join('')}<td class="x"><button type="button" data-act="row-del" aria-label="Remove row">×</button></td></tr>`).join('')}</tbody>
     </table><button type="button" class="linkish" data-act="row-add" data-table="${key}">+ Add row</button></div>`;
+  const svcName = (k) => (s.services.find((x) => x.key === k) || {}).name || '';
   return {
     title: 'Settings',
     body: `<form id="settings-form" class="panel pad">
@@ -922,20 +1233,35 @@ VIEWS.settings = () => {
         ${field('b_name', 'Business name', s.business.name)}${field('b_phone', 'Phone', s.business.phone, 'tel')}
         ${field('b_email', 'Email', s.business.email, 'email')}${field('b_website', 'Website', s.business.website)}
         <div class="field"><label for="s-reviewLink">Google review link</label><input id="s-reviewLink" name="reviewLink" type="url" placeholder="Paste it once your Google Business Profile is live" value="${esc(s.reviewLink)}"><p class="hint">Added to review request texts.</p></div>
+
+        <div class="form-sec">Texting and payments</div>
+        <div class="field half"><label for="s-textApp">Text buttons open</label><select id="s-textApp" name="textApp">
+          <option value="googlevoice"${s.textApp !== 'sms' ? ' selected' : ''}>Google Voice</option>
+          <option value="sms"${s.textApp === 'sms' ? ' selected' : ''}>My phone’s messages app</option></select></div>
+        <div class="field"><label for="s-stripeUrl">Stripe payments helper address</label><input id="s-stripeUrl" name="stripeUrl" type="url" placeholder="https://freshline-payments.yourname.workers.dev" value="${esc(s.stripeUrl)}">
+          <p class="hint">From setup guide part 2. Lets you save client cards, charge them after a clean, and send payment links. <button type="button" class="linkish" data-act="stripe-test">Test connection</button></p></div>
+
         <div class="form-sec">Money</div>
         ${field('lateFee', 'Late cancel fee', s.lateFee, 'money')}${field('monthlyGoal', 'Monthly revenue goal', s.monthlyGoal, 'money')}
         ${field('cardPct', 'Card fee (percent)', s.cardPct, 'pct')}${field('cardFixed', 'Card fee (per charge)', s.cardFixed, 'money')}
         ${field('defaultPayPct', 'Default cleaner pay', s.defaultPayPct, 'pct')}
-        <div class="form-sec">Quote pricing</div>
-        ${field('p_base', 'Base price', s.pricing.base, 'money')}${field('p_bed', 'Per bedroom', s.pricing.bed, 'money')}
-        ${field('p_bath', 'Per bathroom', s.pricing.bath, 'money')}${field('p_sqftRate', 'Per 100 sq ft over limit', s.pricing.sqftRate, 'money')}
-        ${field('p_sqftIncluded', 'Square feet included', s.pricing.sqftIncluded, 'number')}${field('p_roundTo', 'Round quotes to nearest', s.pricing.roundTo, 'money')}
-        <div class="form-sec">Services</div>
-        ${table('services', [{ k: 'name', l: 'Service' }, { k: 'mult', l: 'Price × (1.5 = 50% more)', t: 'number' }], s.services)}
+
+        <div class="form-sec">Price list <span class="muted" style="font-family:var(--body);font-weight:400;font-size:.85rem">matches your website pricing page</span></div>
+        <p class="field hint" style="margin:0">Starting price by home size. Each price includes the bathrooms shown.</p>
+        ${table('sizes', [{ k: 'label', l: 'Home size', w: 110 }, { k: 'beds', l: 'Beds', t: 'number', w: 54 }, { k: 'baths', l: 'Baths incl.', t: 'number', w: 60 }, { k: 'standard', l: 'Standard', t: 'number', w: 70 }, { k: 'deep', l: 'Deep', t: 'number', w: 70 }, { k: 'move', l: 'Move', t: 'number', w: 70 }], sizesSorted())}
+        ${field('xb_standard', 'Extra bath, standard', p.extraBath.standard, 'money')}${field('xb_deep', 'Extra bath, deep', p.extraBath.deep, 'money')}
+        ${field('xb_move', 'Extra bath, move-in/out', p.extraBath.move, 'money')}${field('p_minimum', 'Visit minimum', p.minimum, 'money')}
+        ${field('p_roundTo', 'Round prices to nearest', p.roundTo, 'money')}
+        <div class="field half"><p class="hint" style="margin-top:26px">Half baths cost half of an extra bath before rounding.</p></div>
+        ${field('svc_standard', 'Name for standard', svcName('standard'))}${field('svc_deep', 'Name for deep', svcName('deep'))}
+        ${field('svc_move', 'Name for move-in/out', svcName('move'))}
+
         <div class="form-sec">How often</div>
-        ${table('frequencies', [{ k: 'name', l: 'Name' }, { k: 'discount', l: 'Discount %', t: 'pct' }, { k: 'days', l: 'Days between', t: 'number' }], s.frequencies)}
+        <p class="field hint" style="margin:0">Discounts apply to standard cleaning only. Days between cleans sets each client’s next due date.</p>
+        ${table('frequencies', [{ k: 'name', l: 'Name', w: 110 }, { k: 'discount', l: 'Discount %', t: 'pct', w: 70 }, { k: 'days', l: 'Days between', t: 'number', w: 70 }], s.frequencies)}
         <div class="form-sec">Add-ons</div>
-        ${table('addons', [{ k: 'name', l: 'Add-on' }, { k: 'price', l: 'Price', t: 'number' }], s.addons)}
+        ${table('addons', [{ k: 'name', l: 'Add-on', w: 150 }, { k: 'price', l: 'Price', t: 'number', w: 60 }, { k: 'unit', l: 'Per (blank = flat)', w: 80 }], s.addons)}
+        <div class="field"><button type="button" class="linkish" data-act="reset-prices">Reset prices to the website price list</button></div>
         <div class="form-sec">Lead sources</div>
         ${table('leadSources', [{ k: 'v', l: 'Source' }], s.leadSources.map((v) => ({ v })))}
         <div class="form-sec">Expense categories</div>
@@ -952,13 +1278,16 @@ VIEWS.settings = () => {
           tr.querySelectorAll('input').forEach((inp) => { o[inp.dataset.k] = inp.dataset.t === 'pct' ? num(inp.value) / 100 : inp.dataset.t === 'number' ? num(inp.value) : inp.value.trim(); });
           return o;
         });
+        const sizes = readTable('sizes').filter((r) => r.label);
+        if (!sizes.length) { toast('Add at least one home size to the price list'); return; }
         const next = {
           ...S(),
           business: { name: v('b_name'), phone: v('b_phone'), email: v('b_email'), website: v('b_website'), area: S().business.area },
-          reviewLink: v('reviewLink'),
+          reviewLink: v('reviewLink'), textApp: v('textApp'), stripeUrl: v('stripeUrl').replace(/\/+$/, ''),
           lateFee: n('lateFee'), monthlyGoal: n('monthlyGoal'), cardPct: n('cardPct') / 100, cardFixed: n('cardFixed'), defaultPayPct: n('defaultPayPct') / 100,
-          pricing: { base: n('p_base'), bed: n('p_bed'), bath: n('p_bath'), sqftRate: n('p_sqftRate'), sqftIncluded: n('p_sqftIncluded'), roundTo: n('p_roundTo') || 1 },
-          services: readTable('services').filter((r) => r.name).map((r) => ({ name: r.name, mult: r.mult || 1 })),
+          pricingVersion: DEFAULTS.pricingVersion,
+          pricing: { sizes, extraBath: { standard: n('xb_standard'), deep: n('xb_deep'), move: n('xb_move') }, minimum: n('p_minimum'), roundTo: n('p_roundTo') || 1 },
+          services: [{ key: 'standard', name: v('svc_standard') || 'Standard cleaning' }, { key: 'deep', name: v('svc_deep') || 'Deep cleaning' }, { key: 'move', name: v('svc_move') || 'Move-in / move-out' }],
           frequencies: readTable('frequencies').filter((r) => r.name),
           addons: readTable('addons').filter((r) => r.name),
           leadSources: readTable('leadSources').map((r) => r.v).filter(Boolean),
@@ -1006,7 +1335,7 @@ VIEWS.invoice = (id) => {
         ${!late && num(j.discount) ? `<tr><td>Discount</td><td>-${$$(num(j.discount))}</td></tr>` : ''}
         <tr class="total"><td>${paid ? 'Paid' : 'Total due'}</td><td>${$$(charged(j))}</td></tr>
       </table>
-      <p class="inv-note">${paid ? 'Paid in full with the card on file.' : 'This amount will be charged to the card on file.'} Thank you for choosing ${esc(b.name)}!</p>
+      <p class="inv-note">${paid ? `Paid in full${c.card && j.paidBy ? ` with ${esc(cardLabel(c.card))}` : ''}.` : 'This amount will be charged to the card on file.'} Thank you for choosing ${esc(b.name)}!</p>
       <p class="inv-note">Cancellations within 24 hours of an appointment have a ${$$(num(S().lateFee))} fee.</p>
     </article>`
   };
@@ -1074,7 +1403,8 @@ function openForm({ title, fields, values = {}, onSave, onDelete, quick = '', bu
   d.querySelector('[data-close]').addEventListener('click', () => d.close());
   if (onDelete) d.querySelector('[data-del]').addEventListener('click', () => { if (confirm('Delete this for good?')) { onDelete(); d.close(); } });
   buttons.forEach((b, i) => d.querySelector(`[data-extra="${i}"]`).addEventListener('click', () => { if (!valid()) return; if (b.fn(vals()) !== false) d.close(); }));
-  if (onInput) { const h = (e) => onInput(form, vals(), e); form.addEventListener('input', h); form.addEventListener('change', h); onInput(form, vals(), null); }
+  // 'input' only: a 'change' on blur would redraw buttons the user is about to tap
+  if (onInput) { const h = (e) => onInput(form, vals(), e); form.addEventListener('input', h); onInput(form, vals(), null); }
   if (!d.open) d.showModal();
   d.querySelector('.sheet-body').scrollTop = 0;
   return form;
@@ -1131,6 +1461,7 @@ const LEAD_FIELDS = [
   { k: 'city', l: 'City or ZIP', w: 'half' }, { k: 'dateIn', l: 'Came in', t: 'date', w: 'half' },
   { k: 'source', l: 'Source', t: 'select', o: () => S().leadSources, blank: 'Choose one', w: 'half' },
   { k: 'service', l: 'Service wanted', t: 'select', o: svcNames, w: 'half' },
+  { k: 'frequency', l: 'How often', t: 'select', o: freqNames, w: 'half' },
   { k: 'beds', l: 'Bedrooms', t: 'number', w: 'half' }, { k: 'baths', l: 'Bathrooms', t: 'number', w: 'half' },
   { k: 'quote', l: 'Quoted price', t: 'money', w: 'half' },
   { k: 'status', l: 'Status', t: 'select', o: LEAD_STATUS, w: 'half' },
@@ -1168,10 +1499,12 @@ function openJob(id, preset = {}) {
   const c0 = values.clientId ? byId('clients', values.clientId) : null;
   const cl0 = values.cleanerId ? byId('cleaners', values.cleanerId) : null;
   const quick = j ? [
-    actBtn('Remind client', 'text', smsHref(c0?.phone, reminderText(j))),
-    cl0 ? actBtn('Send to cleaner', 'broom', smsHref(cl0.phone, cleanerText(j))) : '',
+    textBtn('Remind client', c0?.phone, reminderText(j), 'btn-quiet', c0?.name),
+    cl0 ? textBtn('Send to cleaner', cl0.phone, cleanerText(j), 'btn-quiet', cl0.name, 'broom') : '',
     actBtn('Map', 'map', mapHref(fullAddr(c0))),
-    `<a class="btn btn-sm btn-quiet" href="#/invoice/${esc(j.id)}">${icon('doc')}Invoice</a>`
+    `<a class="btn btn-sm btn-quiet" href="#/invoice/${esc(j.id)}">${icon('doc')}Invoice</a>`,
+    payButtons(j),
+    j.paid === 'Paid' && j.paidBy ? `<span class="pill leaf" style="align-self:center">Paid by ${j.paidBy === 'card' ? 'card on file' : 'payment link'}</span>` : ''
   ].join('') : '';
   const save = (v) => {
     if (!v.clientId) { toast('Choose a client'); return false; }
@@ -1221,12 +1554,23 @@ function openJob(id, preset = {}) {
   });
 }
 
+function suggestPrice(form, v, field) {
+  const box = $('#sheet-calc');
+  if (!box) return;
+  if (v.beds === null || v.beds === undefined || v.baths === null || v.baths === undefined) { box.innerHTML = '<p class="hint" style="margin:12px 0 0">Add bedrooms and bathrooms to see the price from your price list.</p>'; return; }
+  const price = priceFor({ beds: v.beds, baths: v.baths, service: v.service, frequency: v.frequency });
+  const recurring = serviceKey(v.service) === 'standard' && num(freqOf(v.frequency)?.days) > 0;
+  const same = num(v[field]) === price;
+  box.innerHTML = `<div class="suggest">Price list: <b>${usd0.format(price)}</b>${recurring ? ' per visit' : ''} for a ${esc(homeLabel(v.beds))}, ${num(v.baths)} bath ${esc(String(v.service || '').toLowerCase())}${same ? '' : ` <button type="button" class="linkish" data-use-price="${price}" data-field="${field}">Use this price</button>`}</div>`;
+}
+
 function openClient(id, preset = {}, after) {
   const c = id ? byId('clients', id) : null;
   openForm({
     title: c ? 'Edit client' : 'New client',
     fields: CLIENT_FIELDS,
     values: c ? { ...c } : { status: 'Active', review: 'Not asked', service: svcNames()[0], frequency: freqNames()[0], ...preset },
+    onInput: (form, v) => suggestPrice(form, v, 'price'),
     onSave: (v) => {
       if (c) { store.update('clients', c.id, v); toast('Client saved'); return true; }
       const newId = store.add('clients', v);
@@ -1246,14 +1590,15 @@ function openClient(id, preset = {}, after) {
 function openLead(id, preset = {}) {
   const l = id ? byId('leads', id) : null;
   const quick = l ? [
-    actBtn('Call', 'phone', telHref(l.phone)),
-    actBtn(l.quote ? 'Text quote' : 'Text', 'text', smsHref(l.phone, l.quote ? quoteText({ name: l.name, service: l.service, beds: l.beds, baths: l.baths, frequency: '' }, { perVisit: num(l.quote), first: num(l.quote) }) : `Hi ${firstName(l.name)}, this is ${biz()}, thanks for reaching out! `)),
+    actBtn('Call', 'phone', callHref(l.phone)),
+    textBtn(l.quote ? 'Text quote' : 'Text', l.phone, l.quote ? quoteText({ name: l.name, service: l.service, beds: l.beds, baths: l.baths, frequency: '' }, { perVisit: num(l.quote), first: num(l.quote) }) : `Hi ${firstName(l.name)}, this is ${biz()}, thanks for reaching out! `, 'btn-quiet', l.name),
     l.status !== 'Booked' ? `<button type="button" class="btn btn-sm btn-leaf" data-act="book-lead" data-id="${esc(l.id)}">${icon('check')}Book as client</button>` : ''
   ].join('') : '';
   openForm({
     title: l ? l.name : 'New lead',
     fields: LEAD_FIELDS, quick,
-    values: l ? { ...l } : { dateIn: today(), status: 'New', service: svcNames()[0], ...preset },
+    values: l ? { ...l } : { dateIn: today(), status: 'New', service: svcNames()[0], frequency: freqNames()[0], ...preset },
+    onInput: (form, v) => suggestPrice(form, v, 'quote'),
     onSave: (v) => {
       if (l) { store.update('leads', l.id, v); toast('Lead saved'); } else { store.add('leads', v); toast('Lead added'); }
       return true;
@@ -1351,9 +1696,33 @@ const ACTIONS = {
   'job-done': (el) => {
     const j = byId('jobs', el.dataset.id); if (!j) return;
     store.update('jobs', j.id, { status: 'Completed' });
-    toast(`${clientName(j)} marked done`, j.paid === 'Paid' ? null : { label: 'Mark paid', fn: () => { store.update('jobs', j.id, { paid: 'Paid' }); toast('Marked paid'); } });
+    const c = clientOf(j);
+    const action = j.paid === 'Paid' ? null
+      : (payments.on() && c && c.card && charged({ ...j, status: 'Completed' }) >= 0.5)
+        ? { label: `Charge ${$$(charged({ ...j, status: 'Completed' }))}`, fn: () => chargeJob(j.id) }
+        : { label: 'Mark paid', fn: () => { store.update('jobs', j.id, { paid: 'Paid' }); toast('Marked paid'); } };
+    toast(`${clientName(j)} marked done`, action);
   },
   'mark-paid': (el) => { store.update('jobs', el.dataset.id, { paid: 'Paid' }); toast('Marked paid'); },
+  text: (el) => sendText({ phone: el.dataset.phone, body: el.dataset.body, name: el.dataset.name }),
+  'charge-job': (el) => chargeJob(el.dataset.id),
+  'pay-link': (el) => sendPayLink(el.dataset.id),
+  'check-pay': (el) => checkPayment(el.dataset.id),
+  'card-link': (el) => sendCardLink(el.dataset.id),
+  'card-check': (el) => checkCard(el.dataset.id, false),
+  'stripe-test': async () => {
+    const url = ($('#s-stripeUrl') || {}).value || S().stripeUrl;
+    if (state.mode !== 'demo' && !String(url || '').trim()) { toast('Paste the payments helper address first'); return; }
+    toast('Checking…');
+    try { const r = await payments.call('/health', {}, url); toast(`Connected to Stripe (${r.mode} mode)${state.mode !== 'demo' && url !== S().stripeUrl ? '. Tap Save settings.' : ''}`); } catch (err) { toast(err.message); }
+  },
+  'reset-prices': () => {
+    openConfirm('Reset prices', 'Put the price list, add-ons and recurring discounts back to the prices on your website?', 'Reset prices', () => {
+      store.saveSettings({ ...S(), pricingVersion: DEFAULTS.pricingVersion, pricing: clone(DEFAULTS.pricing), services: clone(DEFAULTS.services), frequencies: clone(DEFAULTS.frequencies), addons: clone(DEFAULTS.addons) });
+      toast('Prices reset');
+      setTimeout(render, 50);
+    });
+  },
   'new-client': () => openClient(null),
   'edit-client': (el) => openClient(el.dataset.id),
   'new-lead': () => openLead(null),
@@ -1366,11 +1735,9 @@ const ACTIONS = {
   'book-next': (el) => bookNext(el.dataset.id),
   'ask-review': (el) => {
     const c = byId('clients', el.dataset.id); if (!c) return;
-    const href = smsHref(c.phone, reviewText(c));
-    if (!href) { toast('Add a phone number for this client first'); return; }
-    window.location.href = href;
+    if (!digits(c.phone)) { toast('Add a phone number for this client first'); return; }
     store.update('clients', c.id, { review: 'Asked' });
-    toast(`Marked ${c.name} as asked`);
+    sendText({ phone: c.phone, body: reviewText(c), name: c.name, email: c.email, subject: `Thanks from ${biz()}` });
   },
   'pay-cleaner': (el) => {
     const c = byId('cleaners', el.dataset.id); if (!c) return;
@@ -1391,7 +1758,7 @@ const ACTIONS = {
   },
   'quote-to-lead': () => {
     const q = state.quote; const r = calcQuote(q);
-    openLead(null, { name: q.name, phone: q.phone, beds: num(q.beds), baths: num(q.baths), service: q.service, quote: r.perVisit, status: 'Quoted', followUp: addDays(today(), 2), notes: `${q.frequency}${num(q.firstPct) ? `, first visit ${usd0.format(r.first)}` : ''}` });
+    openLead(null, { name: q.name, phone: q.phone, beds: num(q.beds), baths: num(q.baths), service: q.service, frequency: q.frequency, quote: r.perVisit, status: 'Quoted', followUp: addDays(today(), 2), notes: `${q.frequency}${num(q.firstPct) ? `, first visit ${usd0.format(r.first)}` : ''}` });
   },
   'row-add': (el) => {
     const tb = $(`[data-table="${el.dataset.table}"] tbody`);
@@ -1413,6 +1780,13 @@ const ACTIONS = {
 };
 
 document.addEventListener('click', (e) => {
+  const use = e.target.closest('[data-use-price]');
+  if (use) {
+    const form = use.closest('form');
+    const el = form && form.elements[use.dataset.field];
+    if (el) { el.value = use.dataset.usePrice; el.dispatchEvent(new Event('input', { bubbles: true })); toast('Price filled in'); }
+    return;
+  }
   const hrefEl = e.target.closest('[data-href]');
   const actEl = e.target.closest('[data-act]');
   if (actEl && (!hrefEl || hrefEl.contains(actEl))) {

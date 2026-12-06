@@ -373,3 +373,16 @@ dialog#sheet::backdrop { background: rgba(8, 35, 74, .45); }
   .kv-list > div:nth-child(2) { border-top: 1px solid var(--line); }
 }
 @media (min-width: 1100px) { .day-head .dh-money { display: none; } }
+
+/* quote lines, add-ons with quantities, texting sheet, price suggestion */
+.qlines { width: 100%; border-collapse: collapse; margin: 12px 0 2px; font-size: .92rem; }
+.qlines td { padding: 5px 0; border-top: 1px solid var(--line); color: var(--slate); }
+.qlines td:last-child { text-align: right; color: var(--navy); font-variant-numeric: tabular-nums; }
+.addon-list label.addon { display: flex; align-items: center; gap: 10px; min-height: 48px; border-top: 1px solid var(--line); }
+.addon-list label.addon:first-child { border-top: 0; }
+.addon-list .an { flex: 1; }
+.addon-list .an small { display: block; color: var(--slate); font-size: .82rem; }
+.addon-list input[type="number"] { width: 74px; min-height: 40px; padding: 6px 10px; border: 1px solid #C9D5C2; border-radius: 8px; font-size: 16px; text-align: center; }
+.tx-to { margin: 2px 0 8px; }
+.suggest { margin-top: 14px; background: var(--rinse); border-radius: var(--r-sm); padding: 10px 12px; }
+.card-panel b { font-family: var(--head); }
