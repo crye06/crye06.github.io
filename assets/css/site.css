@@ -106,9 +106,15 @@ p { margin: 0 0 1em; }
 .hero { padding: clamp(2.5rem, 5vw, 4.5rem) 0 clamp(3rem, 6vw, 5rem); }
 .hero-grid { display: grid; grid-template-columns: 1.08fr .92fr; gap: clamp(2rem, 5vw, 4.5rem); align-items: center; }
 .hero h1 { max-width: 14em; }
-.price-line { margin: 1.15rem 0 0; font-family: var(--head); font-weight: 700; font-size: 1.08rem; letter-spacing: -0.01em; color: var(--navy); }
+.price-line { margin: 1.35rem 0 0; font-family: var(--head); font-weight: 700; font-size: 1.08rem; letter-spacing: -0.01em; color: var(--navy); }
 .price-line strong { color: var(--moss); }
-.hero-more { margin: 1.15rem 0 0; }
+.hero-cta { align-items: center; margin-top: 1.5rem; }
+.hero-call { margin: .85rem 0 0; color: var(--slate); font-size: 1.02rem; }
+.hero-call a { font-weight: 700; }
+.hero-more { margin: 1.35rem 0 0; }
+@media (max-width: 760px) {
+  .hero-call { display: none; }
+}
 .checks { list-style: none; padding: 0; margin: 2rem 0 0; display: grid; gap: .6rem; }
 .checks li { display: flex; gap: .65rem; align-items: flex-start; font-weight: 600; }
 .checks svg { flex: none; width: 22px; height: 22px; margin-top: .15rem; color: var(--leaf); }
