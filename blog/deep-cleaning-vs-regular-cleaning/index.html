@@ -39,14 +39,14 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
     </button>
     <nav class="nav" id="site-nav" aria-label="Main">
-      <ul><li><a href="../../services/">Services</a></li><li><a href="../../pricing/">Pricing</a></li><li><a href="../../areas/">Areas</a></li><li><a href="../../before-and-after/">Before &amp; after</a></li><li><a href="../../faq/">FAQ</a></li><li><a href="../../about/">About</a></li><li><a href="tel:+16155107493">(615) 510-7493</a></li></ul>
+      <ul><li><a href="../../services/">Services</a></li><li><a href="../../pricing/">Pricing</a></li><li><a href="../../areas/">Areas</a></li><li><a href="../../before-and-after/">Before &amp; after</a></li><li><a href="../../faq/">FAQ</a></li><li><a href="../../about/">About</a></li><li class="nav-reach"><a href="tel:+16155107493" title="(615) 510-7493" aria-label="Call (615) 510-7493">Call</a><a href="sms:+16155107493" title="(615) 510-7493" aria-label="Text us at (615) 510-7493">Text us</a></li></ul>
       <a class="btn btn-primary" href="../../contact/">Get a free quote</a>
     </nav>
   </div>
 </header>
 <main id="main">
 <section class="page-hero"><div class="wrap"><nav class="crumbs" aria-label="Breadcrumb"><ol><li><a href="../../">Home</a></li><li><a href="../../blog/">Cleaning tips</a></li><li aria-current="page">Deep cleaning vs. regular cleaning: which do you need?</li></ol></nav><h1>Deep cleaning vs. regular cleaning: which do you need?</h1>
-<p class="muted">By Freshline Cleaning Co., updated December 3, 2026</p></div></section>
+<p class="muted">By Freshline Cleaning Co., updated December 3, 2026</p><div class="btn-row"><a class="btn btn-ghost" href="tel:+16155107493" aria-label="Call (615) 510-7493">Call</a><a class="btn btn-ghost" href="sms:+16155107493" aria-label="Text us at (615) 510-7493">Text us</a></div></div></section>
 <article class="section"><div class="wrap prose">
 <p>A regular cleaning keeps a home in good shape. A deep cleaning resets a home that has built-up grime. Most homes need a deep clean first, then regular cleanings to keep it that way.</p>
 <h2>What a regular cleaning covers</h2>
@@ -91,7 +91,7 @@
       <h2 id="quote-h">Get your free quote</h2>
       <p>Tell us a little about your home and the clean you need. We&#x27;ll reply with a flat price, and nothing is booked until you say yes.</p>
       <ul>
-        <li>Prefer email? <a href="mailto:freshlinecleaningco@gmail.com">freshlinecleaningco@gmail.com</a></li><li>Call or text <a href="tel:+16155107493">(615) 510-7493</a></li>
+        <li>Prefer email? <a href="mailto:freshlinecleaningco@gmail.com">freshlinecleaningco@gmail.com</a></li><li class="reach"><a class="btn btn-ghost" href="tel:+16155107493">Call (615) 510-7493</a><a class="btn btn-ghost" href="sms:+16155107493">Text us</a></li>
         <li>Cleaning hours: 7 am to 6 pm</li>
         <li>Serving Nashville and Middle Tennessee</li>
       </ul>
@@ -106,12 +106,12 @@
   <div class="fields">
     <div class="field"><label for="f-name">Name</label><input id="f-name" name="name" type="text" autocomplete="name" required></div>
     <div class="field"><label for="f-email">Email</label><input id="f-email" name="email" type="email" autocomplete="email" required></div>
-    <div class="field"><label for="f-phone">Phone <span class="opt">(optional, for a text back)</span></label><input id="f-phone" name="phone" type="tel" autocomplete="tel"></div>
+    <div class="field"><label for="f-phone">Phone <span class="opt">(we'll text you your quote)</span></label><input id="f-phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" required></div>
     <div class="field"><label for="f-zip">ZIP code</label><input id="f-zip" name="zip" type="text" inputmode="numeric" pattern="[0-9]{5}" maxlength="5" autocomplete="postal-code" required></div>
-    <div class="field full"><label for="f-service">Type of clean</label><select id="f-service" name="service" required><option value="">Choose one</option><option>Standard house cleaning (recurring)</option><option>Deep cleaning</option><option>Move-in / move-out cleaning</option><option>Not sure yet</option></select></div>
+    <div class="field full"><label for="f-service">Type of clean</label><select id="f-service" name="service" required><option value="">Choose one</option><option>Standard house cleaning</option><option>Deep cleaning</option><option>Move-in / move-out cleaning</option><option>Not sure yet</option></select></div>
     <div class="field"><label for="f-beds">Bedrooms</label><select id="f-beds" name="bedrooms" required><option value="">Select</option><option>Studio</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6+</option></select></div>
     <div class="field"><label for="f-baths">Bathrooms</label><select id="f-baths" name="bathrooms" required><option value="">Select</option><option>1</option><option>1.5</option><option>2</option><option>2.5</option><option>3</option><option>3.5</option><option>4+</option></select></div>
-    <div class="field"><label for="f-often">How often?</label><select id="f-often" name="frequency"><option>One time</option><option>Weekly</option><option>Every 2 weeks</option><option>Monthly</option></select></div>
+    <div class="field"><label for="f-often">How often?</label><select id="f-often" name="frequency"><option>One time</option><option>Weekly</option><option selected>Every 2 weeks</option><option>Monthly</option></select></div>
     <div class="field"><label for="f-sqft">Square feet <span class="opt">(optional)</span></label><input id="f-sqft" name="square_feet" type="number" inputmode="numeric" min="200" max="20000" step="50"></div>
     <div class="field full"><label for="f-date">Preferred date <span class="opt">(optional)</span></label><input id="f-date" name="preferred_date" type="date"></div>
     <div class="field full"><label for="f-details">Anything we should know? <span class="opt">(optional)</span></label><textarea id="f-details" name="details" placeholder="Pets, add-ons like inside the oven or fridge, how we'll get in, problem areas"></textarea></div>
@@ -130,7 +130,7 @@
         <p class="tagline">Clean spaces. Better lives.</p>
         <p>House cleaning for Nashville and Middle Tennessee. Recurring, deep, and move-in/move-out cleans.</p>
         <ul>
-          <li><a href="mailto:freshlinecleaningco@gmail.com">freshlinecleaningco@gmail.com</a></li><li><a href="tel:+16155107493">(615) 510-7493</a></li>
+          <li><a href="mailto:freshlinecleaningco@gmail.com">freshlinecleaningco@gmail.com</a></li><li><a href="tel:+16155107493">Call (615) 510-7493</a></li><li><a href="sms:+16155107493">Text us</a></li>
           <li>Cleaning hours: 7 am to 6 pm</li>
         </ul>
       </div>
@@ -149,7 +149,7 @@
     <div class="footer-bottom"><span>&copy; 2026 Freshline Cleaning Co. All rights reserved.</span><span>Serving Nashville and Middle Tennessee</span></div>
   </div>
 </footer>
-<div class="action-bar"><a class="btn btn-primary" href="../../contact/">Get a free quote</a><a class="btn btn-ghost" href="tel:+16155107493">Call</a></div>
+<div class="action-bar"><a class="btn btn-primary" href="../../contact/">Get a free quote</a><a class="btn btn-ghost" href="tel:+16155107493" aria-label="Call (615) 510-7493">Call</a><a class="btn btn-ghost" href="sms:+16155107493" aria-label="Text us at (615) 510-7493">Text us</a></div>
 <script src="../../assets/js/site.js" defer></script>
 </body>
 </html>
