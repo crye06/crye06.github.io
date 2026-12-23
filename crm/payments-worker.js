@@ -168,7 +168,7 @@ function page(title, text, status = 400) {
   return new Response(html, { status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
 }
 async function saveCardRedirect(token, env) {
-  const help = 'Please call or text Freshline Cleaning Co. at <a href="tel:+16155107493">(615) 510-7493</a> for a new link.';
+  const help = 'Please call or text Freshline Cleaning Co. at <a href="tel:+16156852629">(615) 685-2629</a> for a new link.';
   const dot = token.lastIndexOf('.');
   const customerId = dot > 0 ? token.slice(0, dot) : '';
   const sig = dot > 0 ? token.slice(dot + 1) : '';

@@ -14,7 +14,7 @@ const PAID = ['Unpaid', 'Paid', 'Refunded'];
 const CLEANER_STATUS = ['Active', 'Training', 'Inactive'];
 
 const DEFAULTS = {
-  business: { name: 'Freshline Cleaning Co.', phone: '(615) 510-7493', email: 'freshlinecleaningco@gmail.com', website: 'freshlinecleaningco.com', area: 'Nashville and Middle Tennessee' },
+  business: { name: 'Freshline Cleaning Co.', phone: '(615) 685-2629', email: 'freshlinecleaningco@gmail.com', website: 'freshlinecleaningco.com', area: 'Nashville and Middle Tennessee' },
   lateFee: 50, cardPct: 0.029, cardFixed: 0.30, defaultPayPct: 0.5, monthlyGoal: 10000, reviewLink: '',
   textApp: 'googlevoice', stripeUrl: '', requireCard: true,
   // Prices from freshlinecleaningco.com/pricing (December 2026)
